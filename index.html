@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>どこでも雀卓</title>
-<meta name="claude:search" content="スマホで遊ぶ四人打ちの立直麻雀。横画面で見下ろす奥行きのある卓に象牙色の牌が並び、CPU相手の一人打ちができる。友達のスマホ同士をQRコードで直接つなぐ対戦機能を持ち、符計算、ドラ、フリテン、供託まで本格ルールで進む。Riichi mahjong, Japanese mahjong table game.">
+<meta name="claude:search" content="スマホで遊ぶ立直麻雀。四人打ちと、北抜きのある三人打ちを選べる。横画面で見下ろす奥行きのある卓に象牙色の牌が並び、CPU相手の一人打ちができる。友達のスマホ同士をQRコードで直接つなぐ対戦機能を持ち、符計算、ドラ、フリテン、供託まで本格ルールで進む。Riichi mahjong, Japanese mahjong table game.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b3b36">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -180,6 +180,7 @@ details summary{min-height:44px;display:flex;align-items:center;color:var(--soft
 .say.s{font-size:20px;background:#fdf6e2;color:#22190c;animation-duration:2.2s}
 .land .say:not(.s){font-size:46px}
 #tm.x{display:none}.land #tm{display:none}
+.nk{font-style:normal;font-weight:700;font-size:12px;background:var(--back);color:#2a1700;border-radius:4px;padding:1px 6px;text-shadow:none}
 #insets{position:fixed;visibility:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 </style>
 <main id="game" class="scr"><div class="wrap">
@@ -208,7 +209,7 @@ details summary{min-height:44px;display:flex;align-items:center;color:var(--soft
 const MJ = (() => {
 const T = id => id >> 2, AKA = new Set([16, 52, 88]);
 const isYao = t => t >= 27 || t % 9 === 0 || t % 9 === 8;
-const nextDora = t => t < 27 ? (t % 9 === 8 ? t - 8 : t + 1) : t < 31 ? 27 + (t - 26) % 4 : 31 + (t - 30) % 3;
+const nextDora = (t, three) => three && t < 9 ? 8 - t : t < 27 ? (t % 9 === 8 ? t - 8 : t + 1) : t < 31 ? 27 + (t - 26) % 4 : 31 + (t - 30) % 3;
 const counts = ids => { const c = new Array(34).fill(0); for (const i of ids) c[T(i)]++; return c; };
 const WIND = ['東', '南', '西', '北'];
 
@@ -309,7 +310,7 @@ function evaluate(w) {
     if (ym.length) { cand.push({ yaku: ym, ym: ym.reduce((a, y) => a + y[1], 0), han: 0, fu: 0 }); return; }
     if (!yaku.length) return;
     yaku = yaku.slice();
-    if (w.dora) yaku.push(['ドラ', w.dora]); if (w.aka) yaku.push(['赤ドラ', w.aka]); if (w.ura) yaku.push(['裏ドラ', w.ura]);
+    if (w.dora) yaku.push(['ドラ', w.dora]); if (w.nuki) yaku.push(['抜きドラ', w.nuki]); if (w.aka) yaku.push(['赤ドラ', w.aka]); if (w.ura) yaku.push(['裏ドラ', w.ura]);
     cand.push({ yaku, han: yaku.reduce((a, y) => a + y[1], 0), fu, ym: 0 });
   };
   if (!melds.length) {
@@ -389,14 +390,14 @@ function rank(r) {
 }
 const up = n => Math.ceil(n / 100) * 100;
 /* 支払い(本場・供託は別) */
-function pay(base, seat, dealer, from) {
-  const d = [0, 0, 0, 0];
+function pay(base, seat, dealer, from, N = 4) {
+  const d = new Array(N).fill(0);
   if (from >= 0) { const n = up(base * (seat === dealer ? 6 : 4)); d[seat] += n; d[from] -= n; }
-  else for (let q = 0; q < 4; q++) if (q !== seat) { const n = up(base * (seat === dealer || q === dealer ? 2 : 1)); d[q] -= n; d[seat] += n; }
+  else for (let q = 0; q < N; q++) if (q !== seat) { const n = up(base * (seat === dealer || q === dealer ? 2 : 1)); d[q] -= n; d[seat] += n; }
   return d;
 }
 
-const defaultRule = { len: 2, aka: true, kuitan: true, tobi: true, time: 0, uma: '10-30', dbl: true };
+const defaultRule = { n: 4, len: 2, aka: true, kuitan: true, tobi: true, time: 0, uma: '10-30', dbl: true };
 function rnd(n) { const a = new Uint32Array(1), lim = 2 ** 32 - 2 ** 32 % n; do crypto.getRandomValues(a); while (a[0] >= lim); return a[0] % n; }
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
@@ -405,48 +406,52 @@ class Game {
   /* o: {rule, later(ms,fn), onChange(), resume, wall} */
   constructor(o) {
     this.rule = { ...defaultRule, ...o.rule }; this.later = o.later; this.onChange = o.onChange || (() => { });
-    this.score = [25000, 25000, 25000, 25000]; this.wind = 0; this.kyoku = 0; this.honba = 0; this.sticks = 0; this.evn = 0; this.stamp = 0; this.over = null;
+    this.N = this.rule.n === 3 ? 3 : 4; this.start = this.N === 3 ? 35000 : 25000; this.goal = this.N === 3 ? 40000 : 30000; this.seats = [...Array(this.N).keys()]; this.score = this.seats.map(() => this.start); this.wind = 0; this.kyoku = 0; this.honba = 0; this.sticks = 0; this.evn = 0; this.stamp = 0; this.over = null;
     if (o.resume) for (const k of ['score', 'wind', 'kyoku', 'honba', 'sticks']) this[k] = o.resume[k];
-    this.makeWall = o.wall || (() => shuffle([...Array(136).keys()]));
+    this.makeWall = o.wall || (() => shuffle([...Array(136).keys()].filter(i => this.N === 4 || T(i) < 1 || T(i) > 7)));
   }
   save() { return { score: this.start0, wind: this.wind, kyoku: this.kyoku, honba: this.honba, sticks: this.sticks0, rule: this.rule }; }
-  get left() { return 122 - this.wi - this.kans; }
+  get end() { return this.N === 3 ? 94 : 122; } // 王牌14枚の手前
+  get left() { return this.end - this.wi - this.rins; }
+  nul() { return this.seats.map(() => null); }
   ev(t, seat, x) { this.last = { n: ++this.evn, t, seat, ...x }; }
   wait(ms, fn) { const s = ++this.stamp; this.later(ms, () => { if (s === this.stamp) fn(); }); }
   startHand() {
     this.start0 = this.score.slice(); this.sticks0 = this.sticks;
-    this.wall = this.makeWall(); this.wi = 0; this.kans = 0; this.shown = 1; this.pendDora = 0;
+    this.wall = this.makeWall(); this.wi = 0; this.kans = 0; this.rins = 0; this.shown = 1; this.pendDora = 0;
     this.dealer = this.kyoku; this.calls = false; this.result = null; this.forbid = []; this.claim = null; this.ready = null; this.bank = null; this.due = null;
-    this.p = [0, 1, 2, 3].map(() => ({ hand: [], melds: [], pond: [], riichi: 0, ippatsu: false, tempF: false, permF: false, drawn: null, pao: null, turns: 0 }));
-    for (let r = 0; r < 13; r++) for (let i = 0; i < 4; i++) this.p[(this.dealer + i) % 4].hand.push(this.wall[this.wi++]);
+    this.p = this.seats.map(() => ({ hand: [], melds: [], pond: [], riichi: 0, ippatsu: false, tempF: false, permF: false, drawn: null, pao: null, turns: 0, nuki: [] }));
+    for (let r = 0; r < 13; r++) for (let i = 0; i < this.N; i++) this.p[(this.dealer + i) % this.N].hand.push(this.wall[this.wi++]);
     this.p.forEach(x => x.hand.sort((a, b) => a - b));
-    this.opts = [null, null, null, null]; this.turn = this.dealer; this.phase = 'deal'; this.ev('deal', this.dealer); this.onChange();
+    this.opts = this.nul(); this.turn = this.dealer; this.phase = 'deal'; this.ev('deal', this.dealer); this.onChange();
     this.wait(900, () => this.draw(this.dealer));
   }
-  doraInd() { return Array.from({ length: this.shown }, (_, i) => this.wall[126 + 2 * i]); }
-  uraInd() { return Array.from({ length: this.shown }, (_, i) => this.wall[127 + 2 * i]); }
+  doraInd() { return Array.from({ length: this.shown }, (_, i) => this.wall[this.end + 4 + 2 * i]); }
+  uraInd() { return Array.from({ length: this.shown }, (_, i) => this.wall[this.end + 5 + 2 * i]); }
   draw(s, rin) {
-    const q = this.p[s], id = rin ? this.wall[122 + this.kans - 1] : this.wall[this.wi++];
+    const q = this.p[s], id = rin ? this.rinshan() : this.wall[this.wi++];
     q.drawn = id; q.tempF = false; q.hand.push(id); this.turn = s; this.rin = !!rin; this.forbid = [];
     this.ev('draw', s); this.actPhase();
   }
+  /* 嶺上牌。5枚目からは山の末尾から補充した牌を使う */
+  rinshan() { const k = this.rins++; return this.wall[k < 4 ? this.end + k : this.end - 1 - (k - 4)]; }
   winCtx(s, id, tsumo, x = {}) {
     const q = this.p[s], ids = tsumo ? q.hand : [...q.hand, id], all = ids.concat(...q.melds.map(m => m.tiles));
-    const cnt = ind => { let n = 0; for (const i of ind) { const d = nextDora(T(i)); n += all.filter(a => T(a) === d).length; } return n; };
+    const cnt = ind => { let n = 0; for (const i of ind) { const d = nextDora(T(i), this.N === 3); n += all.concat(q.nuki).filter(a => T(a) === d).length; } return n; };
     return evaluate({
-      c: counts(ids), melds: q.melds, win: T(id), tsumo, seat: (s - this.dealer + 4) % 4, round: this.wind, riichi: q.riichi, ippatsu: q.ippatsu,
+      c: counts(ids), melds: q.melds, win: T(id), tsumo, seat: (s - this.dealer + this.N) % this.N, round: this.wind, riichi: q.riichi, ippatsu: q.ippatsu,
       rinshan: tsumo && this.rin, chankan: x.chankan, last: this.left === 0, first: tsumo && !this.calls && !q.turns && !q.melds.length,
-      dora: cnt(this.doraInd()), ura: q.riichi ? cnt(this.uraInd()) : 0, aka: this.rule.aka ? all.filter(i => AKA.has(i)).length : 0, rule: this.rule
+      dora: cnt(this.doraInd()), nuki: q.nuki.length, ura: q.riichi ? cnt(this.uraInd()) : 0, aka: this.rule.aka ? all.filter(i => AKA.has(i)).length : 0, rule: this.rule
     });
   }
   actPhase() {
     const s = this.turn, q = this.p[s], o = { type: 'act' }, c = counts(q.hand), nm = q.melds.length, menzen = q.melds.every(m => m.k === 'ankan');
-    this.phase = 'act'; this.opts = [null, null, null, null];
+    this.phase = 'act'; this.opts = this.nul();
     o.discards = q.riichi ? [q.drawn] : q.hand.filter(i => !this.forbid.includes(T(i)));
     if (!o.discards.length) o.discards = q.hand.slice();
     if (q.drawn !== null) {
       if (shanten(c, nm) === -1 && this.winCtx(s, q.drawn, true)) o.tsumo = true;
-      if (!q.riichi && menzen && this.score[s] >= 1000 && this.left >= 4 && shanten(c, nm) <= 0) {
+      if (!q.riichi && menzen && this.score[s] >= 1000 && this.left >= this.N && shanten(c, nm) <= 0) {
         const seen = {}; o.riichi = q.hand.filter(i => { const t = T(i); if (!(t in seen)) { c[t]--; seen[t] = waits(c, q.melds).length > 0; c[t]++; } return seen[t]; });
         if (!o.riichi.length) delete o.riichi;
       }
@@ -464,22 +469,23 @@ class Game {
         if (an.length) o.ankan = an;
         const ka = q.riichi ? [] : q.hand.filter(i => q.melds.some(m => m.k === 'pon' && m.t === T(i))); if (ka.length) o.kakan = ka;
       }
+      if (this.N === 3 && this.left > 0) { const k = (q.riichi ? [q.drawn] : q.hand).find(i => T(i) === 30); if (k !== undefined) o.kita = k; }
       if (!this.calls && !q.turns && c.filter((n, t) => n && isYao(t)).length >= 9) o.kyushu = true;
     }
     this.opts[s] = o; this.deadline(); this.onChange();
-    if (q.riichi && !o.tsumo && !o.ankan) this.wait(650, () => this.act(s, { a: 'discard', id: q.drawn }));
+    if (q.riichi && !o.tsumo && !o.ankan && !('kita' in o)) this.wait(650, () => this.act(s, { a: 'discard', id: q.drawn }));
   }
   /* どの待ち・どの読み方でも t が暗刻になっているか(牌姿が変わる槓の禁止) */
   fixedTriplet(c, t, melds) {
     c[t]--; const ok = waits(c, melds).every(w => { c[w]++; const r = decomps(c).every(d => d.sets.some(s => s.k === 't' && s.t === t)); c[w]--; return r; }); c[t]++; return ok;
   }
   deadline() {
-    const [base, bank] = String(this.rule.time).split('+').map(Number); this.due = [0, 0, 0, 0]; if (!base) return;
-    this.base = base * 1000; if (!this.bank) this.bank = [0, 0, 0, 0].fill((bank || 0) * 1000);
+    const [base, bank] = String(this.rule.time).split('+').map(Number); this.due = this.seats.map(() => 0); if (!base) return;
+    this.base = base * 1000; if (!this.bank) this.bank = this.seats.map(() => (bank || 0) * 1000);
     const now = Date.now(); this.due = this.opts.map((o, s) => o ? now + this.base + this.bank[s] + 500 : 0); this.arm();
   }
   arm() {
-    const live = [0, 1, 2, 3].filter(s => this.opts[s] && this.due[s]); if (!live.length) return;
+    const live = this.seats.filter(s => this.opts[s] && this.due[s]); if (!live.length) return;
     this.wait(Math.max(20, Math.min(...live.map(s => this.due[s])) - Date.now()), () => {
       const st = this.stamp, now = Date.now();
       for (const s of live) if (this.opts[s] && now >= this.due[s] - 15) { this.act(s, this.fallback(s)); if (st !== this.stamp) return; }
@@ -504,6 +510,7 @@ class Game {
       else if (x.a === 'tsumo' && o.tsumo) this.win([s], q.drawn, -1);
       else if (x.a === 'ankan' && o.ankan && o.ankan.includes(x.t)) this.selfKan(s, x.t, true);
       else if (x.a === 'kakan' && o.kakan && o.kakan.includes(x.id)) this.selfKan(s, x.id, false);
+      else if (x.a === 'kita' && 'kita' in o) this.nukiKita(s, o.kita);
       else if (x.a === 'kyushu' && o.kyushu) this.abort('九種九牌', [s]);
       else { this.bank = b0; if (d0) this.due[s] = d0; return false; }
       return true;
@@ -529,19 +536,19 @@ class Game {
   }
   furiten(s, ws) { const q = this.p[s]; return q.tempF || q.permF || q.pond.some(d => ws.includes(T(d.id))); }
   askClaim(from, id, kind) {
-    const t = T(id); this.phase = 'claim'; this.opts = [null, null, null, null]; this.claim = { from, id, kind, res: [null, null, null, null], tempt: [] };
+    const t = T(id); this.phase = 'claim'; this.opts = this.nul(); this.claim = { from, id, kind, res: this.nul(), tempt: [] };
     let any = false;
-    for (let i = 1; i < 4; i++) {
-      const s = (from + i) % 4, q = this.p[s], o = { type: 'claim', id }, c = counts(q.hand), ws = waits(c, q.melds);
+    for (let i = 1; i < this.N; i++) {
+      const s = (from + i) % this.N, q = this.p[s], o = { type: 'claim', id }, c = counts(q.hand), ws = waits(c, q.melds);
       if (ws.includes(t) && !(kind === 'ankan' && !(c.every((n, k) => !n || isYao(k)) && q.hand.length === 13 && shantenStd(c, 0) > 0))) {
         this.claim.tempt.push(s);
-        if (!this.furiten(s, ws) && this.winCtx(s, id, false, { chankan: kind !== 'discard' })) o.ron = true;
+        if (!this.furiten(s, ws) && this.winCtx(s, id, false, { chankan: kind !== 'discard' && kind !== 'kita' })) o.ron = true;
       }
       if (kind === 'discard' && !q.riichi && this.left > 0) {
         const same = q.hand.filter(a => T(a) === t);
         if (same.length >= 2) o.pon = this.pairs(same);
         if (same.length === 3 && this.kans < 4) o.kan = true;
-        if (i === 1 && t < 27) {
+        if (i === 1 && t < 27 && this.N === 4) {
           const ch = [], n = t % 9, pick = k => { const a = q.hand.filter(z => T(z) === k), r = a.find(z => AKA.has(z)), b = a.find(z => !AKA.has(z)); return !this.rule.aka ? a.slice(0, 1) : [b, r].filter(z => z !== undefined); };
           for (const [a, b] of [[-2, -1], [-1, 1], [1, 2]]) if (n + a >= 0 && n + b <= 8) for (const x of pick(t + a)) for (const y of pick(t + b)) {
             const f = this.kuikae(t, t + a, t + b); if (q.hand.some(z => z !== x && z !== y && !f.includes(T(z)))) ch.push([x, y]);
@@ -563,21 +570,21 @@ class Game {
   kuikae(t, a, b) { const f = [t]; if (a !== undefined) { if (b === t + 2 && a === t + 1 && t % 9 <= 5) f.push(t + 3); if (a === t - 2 && b === t - 1 && t % 9 >= 3) f.push(t - 3); } return f; }
   settle() {
     const cl = this.claim; let best = 0, pend = 0;
-    for (let s = 0; s < 4; s++) { if (cl.res[s]) best = Math.max(best, cl.res[s].pr); const o = this.opts[s]; if (o) pend = Math.max(pend, o.ron ? 3 : o.pon || o.kan ? 2 : 1); }
+    for (const s of this.seats) { if (cl.res[s]) best = Math.max(best, cl.res[s].pr); const o = this.opts[s]; if (o) pend = Math.max(pend, o.ron ? 3 : o.pon || o.kan ? 2 : 1); }
     if (pend && pend >= best) { this.onChange(); return; }
-    this.stamp++; this.opts = [null, null, null, null];
-    const { from, id, kind } = cl, t = T(id), order = [1, 2, 3].map(i => (from + i) % 4);
+    this.stamp++; this.opts = this.nul();
+    const { from, id, kind } = cl, t = T(id), order = this.seats.slice(1).map(i => (from + i) % this.N);
     const rons = order.filter(s => cl.res[s] && cl.res[s].a === 'ron');
-    if (rons.length) { this.win(rons, id, from, kind !== 'discard'); return; }
+    if (rons.length) { this.win(rons, id, from, kind !== 'discard' && kind !== 'kita'); return; }
     for (const s of cl.tempt) { this.p[s].tempF = true; if (this.p[s].riichi) this.p[s].permF = true; }
-    if (kind !== 'discard') { this.p.forEach(q => q.ippatsu = false); this.calls = true; this.afterKan(from, kind === 'ankan'); return; }
+    if (kind !== 'discard') { this.p.forEach(q => q.ippatsu = false); this.calls = true; if (kind === 'kita') { this.flip(); this.wait(400, () => this.draw(from, true)); return; } this.afterKan(from, kind === 'ankan'); return; }
     const d = this.p[from];
     if (d.unpaid) { d.unpaid = false; this.score[from] -= 1000; this.sticks++; }
-    if (this.p.every(q => q.riichi)) { this.abort('四家立直', [0, 1, 2, 3]); return; }
-    if (!this.calls && this.p.every(q => q.pond.length === 1) && t >= 27 && t < 31 && this.p.every(q => T(q.pond[0].id) === t)) { this.abort('四風連打', []); return; }
+    if (this.N === 4 && this.p.every(q => q.riichi)) { this.abort('四家立直', [0, 1, 2, 3]); return; }
+    if (this.N === 4 && !this.calls && this.p.every(q => q.pond.length === 1) && t >= 27 && t < 31 && this.p.every(q => T(q.pond[0].id) === t)) { this.abort('四風連打', []); return; }
     if (this.kans === 4 && !this.p.some(q => q.melds.filter(m => /kan/.test(m.k)).length === 4)) { this.abort('四槓散了', []); return; }
     const c = order.find(s => cl.res[s] && cl.res[s].pr === best && best > 0);
-    if (c === undefined) { if (this.left === 0) this.exhaust(); else this.draw((from + 1) % 4); return; }
+    if (c === undefined) { if (this.left === 0) this.exhaust(); else this.draw((from + 1) % this.N); return; }
     const r = cl.res[c], q = this.p[c]; this.calls = true; this.p.forEach(x => x.ippatsu = false);
     d.pond[d.pond.length - 1].called = true;
     const use = r.a === 'kan' ? q.hand.filter(a => T(a) === t) : r.use; q.hand = q.hand.filter(a => !use.includes(a));
@@ -597,55 +604,58 @@ class Game {
     else { id = v; q.hand.splice(q.hand.indexOf(v), 1); const m = q.melds.find(m => m.k === 'pon' && m.t === T(v)); m.k = 'kakan'; m.added = v; m.tiles.push(v); }
     q.hand.sort((a, b) => a - b); q.drawn = null; this.ev('kan', s, { id }); this.askClaim(s, id, an ? 'ankan' : 'kakan');
   }
+  /* 北抜き。他家はこの北でロンできる(槍槓は付かない) */
+  nukiKita(s, id) { const q = this.p[s]; this.stamp++; q.hand.splice(q.hand.indexOf(id), 1); q.hand.sort((a, b) => a - b); q.drawn = null; q.nuki.push(id); this.ev('kita', s, { id }); this.askClaim(s, id, 'kita'); }
   afterKan(s, an) { this.kans++; this.flip(); if (an) this.shown++; else this.pendDora++; this.wait(650, () => this.draw(s, true)); }
   win(ss, id, from, chankan) {
-    this.stamp++; const D = [0, 0, 0, 0], wins = []; let ura = false;
+    this.stamp++; const D = this.seats.map(() => 0), wins = []; let ura = false;
     ss.forEach((s, i) => {
       const q = this.p[s], tsumo = from < 0, r = this.winCtx(s, id, tsumo, { chankan }), po = q.pao && r.ym && r.yaku.find(y => y[0] === q.pao.y) ? q.pao : null;
       let d;
       if (po) {
-        const n = r.yaku.find(y => y[0] === po.y)[1], tot = 8000 * n * (s === this.dealer ? 6 : 4); d = r.ym > n ? pay(8000 * (r.ym - n), s, this.dealer, from) : [0, 0, 0, 0];
+        const n = r.yaku.find(y => y[0] === po.y)[1], tot = tsumo ? pay(8000 * n, s, this.dealer, -1, this.N)[s] : 8000 * n * (s === this.dealer ? 6 : 4); d = r.ym > n ? pay(8000 * (r.ym - n), s, this.dealer, from, this.N) : this.seats.map(() => 0);
         d[s] += tot; if (tsumo || po.by === from) d[po.by] -= tot; else { d[po.by] -= tot / 2; d[from] -= tot / 2; }
-      } else d = pay(basePts(r), s, this.dealer, from);
-      const pts = d[s], each = tsumo && !po ? (s === this.dealer ? [-d[(s + 1) % 4]] : [-d[[0, 1, 2, 3].find(k => k !== s && k !== this.dealer)], -d[this.dealer]]) : null;
+      } else d = pay(basePts(r), s, this.dealer, from, this.N);
+      const pts = d[s], each = tsumo && !po ? (s === this.dealer ? [-d[(s + 1) % this.N]] : [-d[this.seats.find(k => k !== s && k !== this.dealer)], -d[this.dealer]]) : null;
       if (!i) {
-        if (tsumo && !po) for (let k = 0; k < 4; k++) { if (k !== s) { d[k] -= 100 * this.honba; d[s] += 100 * this.honba; } }
-        else { d[po ? po.by : from] -= 300 * this.honba; d[s] += 300 * this.honba; }
+        if (tsumo && !po) for (const k of this.seats) { if (k !== s) { d[k] -= 100 * this.honba; d[s] += 100 * this.honba; } }
+        else { const hb = 100 * (this.N - 1) * this.honba; d[po ? po.by : from] -= hb; d[s] += hb; }
         d[s] += 1000 * this.sticks;
       }
       d.forEach((n, k) => D[k] += n); if (q.riichi) ura = true;
-      wins.push({ seat: s, from, tsumo, yaku: r.yaku, han: r.han, fu: r.fu, ym: r.ym, rank: rank(r), pts, each, pao: po ? po.by : -1, hand: q.hand.filter(a => a !== id), melds: q.melds, tile: id });
+      wins.push({ seat: s, from, tsumo, yaku: r.yaku, han: r.han, fu: r.fu, ym: r.ym, rank: rank(r), pts, each, pao: po ? po.by : -1, hand: q.hand.filter(a => a !== id), melds: q.melds, tile: id, nuki: q.nuki.length });
     });
     this.sticks = 0; this.ev(from < 0 ? 'tsumo' : 'ron', ss[0], { seats: ss });
     const deal = ss.includes(this.dealer);
     this.finish({ type: 'win', wins, delta: D, dora: this.doraInd(), ura: ura ? this.uraInd() : null }, deal, deal ? this.honba + 1 : 0);
   }
-  abort(why, show) { this.stamp++; this.ev('draw_abort', this.turn); this.finish({ type: 'abort', why, delta: [0, 0, 0, 0], show: show.map(s => ({ seat: s, hand: this.p[s].hand, melds: this.p[s].melds })) }, true, this.honba + 1); }
+  abort(why, show) { this.stamp++; this.ev('draw_abort', this.turn); this.finish({ type: 'abort', why, delta: this.seats.map(() => 0), show: show.map(s => ({ seat: s, hand: this.p[s].hand, melds: this.p[s].melds })) }, true, this.honba + 1); }
   exhaust() {
-    const ten = this.p.map(q => waits(counts(q.hand), q.melds)), is = ten.map(w => w.length > 0), n = is.filter(Boolean).length; let D = [0, 0, 0, 0], why = '荒牌流局';
-    const nag = [0, 1, 2, 3].filter(s => this.p[s].pond.every(d => isYao(T(d.id)) && !d.called));
-    if (nag.length) { why = '流し満貫'; for (const s of nag) pay(2000, s, this.dealer, -1).forEach((v, k) => D[k] += v); }
-    else if (n && n < 4) D = is.map(b => b ? 3000 / n : -3000 / (4 - n));
+    const ten = this.p.map(q => waits(counts(q.hand), q.melds)), is = ten.map(w => w.length > 0), n = is.filter(Boolean).length; let D = this.seats.map(() => 0), why = '荒牌流局';
+    const nag = this.seats.filter(s => this.p[s].pond.every(d => isYao(T(d.id)) && !d.called));
+    if (nag.length) { why = '流し満貫'; for (const s of nag) pay(2000, s, this.dealer, -1, this.N).forEach((v, k) => D[k] += v); }
+    else if (n && n < this.N) { const pot = this.N === 3 ? 2000 : 3000; D = is.map(b => b ? pot / n : -pot / (this.N - n)); }
     this.ev('exhaust', this.dealer);
-    this.finish({ type: 'draw', why, nag, delta: D, tenpai: is, show: [0, 1, 2, 3].filter(s => is[s]).map(s => ({ seat: s, hand: this.p[s].hand, melds: this.p[s].melds, waits: ten[s] })) }, is[this.dealer], this.honba + 1);
+    this.finish({ type: 'draw', why, nag, delta: D, tenpai: is, show: this.seats.filter(s => is[s]).map(s => ({ seat: s, hand: this.p[s].hand, melds: this.p[s].melds, waits: ten[s] })) }, is[this.dealer], this.honba + 1);
   }
   finish(r, renchan, honba) {
     const before = this.score.slice(); this.score = this.score.map((v, i) => v + r.delta[i]); r.before = before; r.after = this.score.slice();
-    this.result = r; this.phase = 'end'; this.opts = [null, null, null, null];
-    const top = this.order()[0], max = this.score[top], last = this.wind * 4 + this.kyoku >= this.rule.len * 4 - 1, ext = this.wind >= this.rule.len; let end = false;
+    this.result = r; this.phase = 'end'; this.opts = this.nul();
+    const top = this.order()[0], max = this.score[top], last = this.wind * this.N + this.kyoku >= this.rule.len * this.N - 1, ext = this.wind >= this.rule.len; let end = false;
     if (this.rule.tobi && this.score.some(v => v < 0)) end = true;
-    if (last && max >= 30000 && (ext || !renchan || top === this.dealer && r.type !== 'abort')) end = true;
-    let w = this.wind, k = this.kyoku; if (!renchan) { k++; if (k > 3) { k = 0; w++; } }
+    if (last && max >= this.goal && (ext || !renchan || top === this.dealer && r.type !== 'abort')) end = true;
+    let w = this.wind, k = this.kyoku; if (!renchan) { k++; if (k >= this.N) { k = 0; w++; } }
     if (w > this.rule.len) end = true;
     this.nx = { end, w, k, honba }; r.final = end; this.onChange();
-    this.wait(r.type === 'win' ? 1500 : 1000, () => { this.phase = 'result'; this.ready = [false, false, false, false]; this.opts = [0, 1, 2, 3].map(() => ({ type: 'next' })); this.onChange(); this.wait(45000, () => this.next()); });
+    this.wait(r.type === 'win' ? 1500 : 1000, () => { this.phase = 'result'; this.ready = this.seats.map(() => false); this.opts = this.seats.map(() => ({ type: 'next' })); this.onChange(); this.wait(45000, () => this.next()); });
   }
-  order() { return [0, 1, 2, 3].sort((a, b) => this.score[b] - this.score[a] || a - b); }
+  order() { return this.seats.slice().sort((a, b) => this.score[b] - this.score[a] || a - b); }
   next() {
-    this.stamp++; this.opts = [null, null, null, null]; const n = this.nx;
+    this.stamp++; this.opts = this.nul(); const n = this.nx;
     if (n.end) {
       const o = this.order(); this.score[o[0]] += this.sticks * 1000; this.sticks = 0;
-      const big = this.rule.uma === '10-30', uma = big ? [50, 10, -10, -30] : [15, 5, -5, -15], ret = big ? 30000 : 25000; // 50 = ウマ30 + オカ20
+      const oka = this.rule.uma === '10-30', three = this.N === 3; // オカ = (返し点 - 持ち点) x 人数
+      const uma = three ? oka ? [35, 0, -20] : [15, 0, -15] : oka ? [50, 10, -10, -30] : [15, 5, -5, -15], ret = oka ? this.goal : this.start;
       const pt = o.map((s, i) => (this.score[s] - ret) / 1000 + uma[i]);
       this.over = o.map((s, i) => ({ seat: s, score: this.score[s], pt: Math.round(pt[i] * 10) / 10 })); this.phase = 'over'; this.onChange(); return;
     }
@@ -659,13 +669,13 @@ class Game {
       turn: this.turn, phase: this.phase, hand: q.hand, drawn: q.drawn, opts: this.opts[v], last: this.last, claimed: this.phase === 'claim' && !this.opts[v],
       tl: this.due && this.due[v] && this.opts[v] && this.opts[v].type !== 'next' ? Math.max(1, this.due[v] - Date.now() - 500) : 0, bank: this.bank ? this.bank[v] : 0, base: this.base || 0,
       fur: q.tempF || q.permF, ready: this.ready, result: show ? this.result : null, over: this.over,
-      p: this.p.map(x => ({ n: x.hand.length, d: x.drawn !== null, melds: x.melds, pond: x.pond, riichi: x.riichi }))
+      p: this.p.map(x => ({ n: x.hand.length, d: x.drawn !== null, melds: x.melds, pond: x.pond, riichi: x.riichi, nuki: x.nuki.length }))
     };
   }
 }
 
 /* ===== CPU(見えている情報だけで打つ) ===== */
-function visible(v) { const c = counts(v.hand); for (const i of v.dora) c[T(i)]++; for (const x of v.p) { for (const d of x.pond) if (!d.called) c[T(d.id)]++; for (const m of x.melds) for (const i of m.tiles) c[T(i)]++; } return c; }
+function visible(v) { const c = counts(v.hand); if (v.rule.n === 3) for (let t = 1; t < 8; t++) c[t] = 4; for (const i of v.dora) c[T(i)]++; for (const x of v.p) { for (const d of x.pond) if (!d.called) c[T(d.id)]++; for (const m of x.melds) for (const i of m.tiles) c[T(i)]++; c[30] += x.nuki || 0; } return c; }
 function danger(v, t, vis) {
   let d = 0;
   v.p.forEach((x, s) => {
@@ -679,11 +689,12 @@ function danger(v, t, vis) {
 function ai(v) {
   const o = v.opts, me = v.p[v.seat], nm = me.melds.length, c = counts(v.hand); if (!o) return null;
   if (o.type === 'next') return { a: 'ok' };
-  const vis = visible(v), threat = v.p.some((x, s) => s !== v.seat && x.riichi), dora = v.dora.map(i => nextDora(T(i)));
-  const myWind = 27 + (v.seat - v.dealer + 4) % 4, yk = t => t >= 31 || t === myWind || t === 27 + v.wind;
+  const vis = visible(v), threat = v.p.some((x, s) => s !== v.seat && x.riichi), N = v.p.length, dora = v.dora.map(i => nextDora(T(i), N === 3));
+  const myWind = 27 + (v.seat - v.dealer + N) % N, yk = t => t >= 31 || t === myWind || t === 27 + v.wind;
   const uke = (n) => { const s = shanten(c, n); let u = 0; for (let t = 0; t < 34; t++) if (vis[t] < 4 && c[t] < 4) { c[t]++; if (shanten(c, n) < s) u += 4 - vis[t]; c[t]--; } return u; };
   if (o.type === 'act') {
     if (o.tsumo) return { a: 'tsumo' };
+    if ('kita' in o && c[30] < 3 && c.filter((n, t) => n && isYao(t)).length < 10) return { a: 'kita' };
     if (o.kyushu && shanten(c, 0) >= 4) return { a: 'kyushu' };
     if (o.ankan) for (const t of o.ankan) { const s0 = shanten(c, nm); c[t] = 0; const s1 = shanten(c, nm + 1); c[t] = 4; if (s1 <= s0 && (!threat || me.riichi)) return { a: 'ankan', t }; }
     const best = (list, f) => list.reduce((a, b) => f(b) > f(a) ? b : a), val = {};
@@ -808,7 +819,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && $(
 /* ===== 部屋(ホスト側) ===== */
 let room = null, me = null; // me: 参加者側の接続
 const CPU = ['ツバメ', 'コマチ', 'ゲンさん'], myName = () => { const n = $('name').value.trim().slice(0, 8) || 'ホスト'; return n; };
-const newRoom = (solo, resume) => ({ solo, rule: { ...MJ.defaultRule, ...LS.get('rule3', {}), ...(resume ? resume.rule : {}) }, slots: resume ? resume.slots.map((s, i) => ({ name: s.name, kind: s.kind === 'guest' ? 'guest' : s.kind, on: s.kind !== 'guest' })) : [{ name: myName(), kind: 'me', on: true }, ...CPU.map(n => ({ name: n, kind: 'cpu', on: true }))], g: null, resume });
+const newRoom = (solo, resume) => ({ solo, rule: { ...MJ.defaultRule, ...LS.get('rule3', {}), ...(resume ? resume.rule : {}) }, slots: resume ? resume.slots.map(s => ({ name: s.name, kind: s.kind, on: s.kind !== 'guest' })) : [{ name: myName(), kind: 'me', on: true }, ...CPU.slice(0, LS.get('rule3', {}).n === 3 ? 2 : 3).map(n => ({ name: n, kind: 'cpu', on: true }))], g: null, resume });
 const human = s => s.kind === 'guest' && s.on;
 const send = (s, m) => { try { if (s.dc && s.dc.readyState === 'open') s.dc.send(JSON.stringify(m)); } catch { } };
 function attach(slot, pc, dc) {
@@ -838,16 +849,23 @@ function startGame() {
   room.g = new MJ.Game({ rule: room.rule, resume: room.resume, later: (ms, f) => setTimeout(() => { if (room && room.g) f(); }, ms), onChange: () => { if (!room || !room.g) return; if (room.g.phase === 'deal') LS.set('save', { ...room.g.save(), slots: pub(), solo: room.solo }); if (room.g.phase === 'over') LS.del('save'); sync(); } });
   room.resume = null; wake(); room.g.startHand();
 }
-const RULES = [['len', '長さ', [[1, '東風'], [2, '半荘']]], ['aka', '赤ドラ3枚', [[true, 'あり'], [false, 'なし']]], ['kuitan', '喰いタン', [[true, 'あり'], [false, 'なし']]], ['tobi', '0点未満で終了', [[true, 'あり'], [false, 'なし']]], ['dbl', 'ダブル役満', [[true, 'あり'], [false, 'なし']]], ['uma', 'ウマ・オカ', [['10-30', '10-30 オカあり'], ['5-15', '5-15 なし']]], ['time', '持ち時間', [[0, '無制限'], ['3+5', '3+5'], ['5+20', '5+20'], ['60+0', '60']]]];
+const RULES = [['n', '人数', [[4, '四人'], [3, '三人']]], ['len', '長さ', [[1, '東風'], [2, '半荘']]], ['aka', '赤ドラ', [[true, 'あり'], [false, 'なし']]], ['kuitan', '喰いタン', [[true, 'あり'], [false, 'なし']]], ['tobi', '0点未満で終了', [[true, 'あり'], [false, 'なし']]], ['dbl', 'ダブル役満', [[true, 'あり'], [false, 'なし']]], ['uma', 'ウマ・オカ', d => [['10-30', d.n === 3 ? '20 オカあり' : '10-30 オカあり'], ['5-15', d.n === 3 ? '15 なし' : '5-15 なし']]], ['time', '持ち時間', [[0, '無制限'], ['3+5', '3+5'], ['5+20', '5+20'], ['60+0', '60']]]];
+const opt = (o, r) => typeof o === 'function' ? o(r) : o;
 function drawLobby() {
   const host = !!room, d = host ? { slots: pub(), rule: room.rule, me: 0 } : me.lobby; if (!d) return; show('lobby');
   $('seats').innerHTML = d.slots.map((s, i) => `<div class="seat">${face(27 + i)}<div><b>${esc(s.name)}</b><span class="muted">${s.kind === 'cpu' ? 'CPU' : s.kind === 'me' ? (host ? 'あなた(親機)' : '親機') : !s.on ? '未接続(CPUが代打ち)' : i === d.me ? 'あなた' : '接続中'}</span></div>${host && !room.solo && s.kind !== 'me' ? `<button class="${s.kind === 'guest' && s.on ? 'line' : 'pri'}" data-inv="${i}">${s.kind === 'cpu' ? '招待' : s.on ? '入替' : '再接続'}</button>` : '<span></span>'}</div>`).join('');
-  $('rules').innerHTML = RULES.map(([k, n, o]) => `<div class="opt"><span>${n}</span><div class="seg">${o.map(([v, l], j) => `<button data-r="${k}" data-j="${j}" aria-pressed="${d.rule[k] === v}" ${host && !room.resume ? '' : 'disabled'}>${l}</button>`).join('')}</div></div>`).join('');
+  $('rules').innerHTML = RULES.map(([k, n, o]) => `<div class="opt"><span>${n}</span><div class="seg">${opt(o, d.rule).map(([v, l], j) => `<button data-r="${k}" data-j="${j}" aria-pressed="${d.rule[k] === v}" ${host && !room.resume ? '' : 'disabled'}>${l}</button>`).join('')}</div></div>`).join('');
   $('start').hidden = !host; $('start').textContent = host && room.resume ? '続きから再開する' : '対局を始める';
-  $('lbNote').textContent = host ? '空いた席はCPUが打ちます。席順は開始時に抽選します。25,000点持ち。「10-30 オカあり」は30,000点返しで、1位にオカ20が付きます。1位が30,000点に届かなければ延長します。' : '親機が対局を始めるのを待っています。';
+  const three = d.rule.n === 3, a = three ? '35,000' : '25,000', g = three ? '40,000' : '30,000';
+  $('lbNote').textContent = (host ? '' : '親機が対局を始めるのを待っています。') + (three ? '二〜八萬を除き、北は抜きドラ。チーなし、ツモ損。赤ドラは筒子と索子に1枚ずつ。' : '赤ドラは各色1枚。') + `${a}点持ち。` + (d.rule.uma === '10-30' ? `${g}点返しで、ウマは${three ? '1位+20、2位0、3位−20。1位にオカ15' : '1位+30、2位+10、3位−10、4位−30。1位にオカ20'}が付きます。` : `${a}点返し、オカなし。ウマは${three ? '1位+15、3位−15' : '1位+15、2位+5、3位−5、4位−15'}。`) + `1位が${g}点に届かなければ延長します。空いた席はCPUが打ち、席順は開始時に抽選します。`;
 }
 $('seats').onclick = e => { const b = e.target.closest('[data-inv]'); if (b) invite(room.slots[+b.dataset.inv]); };
-$('rules').onclick = e => { const b = e.target.closest('[data-r]'); if (b && room) { room.rule[b.dataset.r] = RULES.find(r => r[0] === b.dataset.r)[2][+b.dataset.j][0]; sync(); } };
+$('rules').onclick = e => { const b = e.target.closest('[data-r]'); if (!b || !room) return; const k = b.dataset.r, v = opt(RULES.find(r => r[0] === k)[2], room.rule)[+b.dataset.j][0];
+  if (k === 'n' && v !== room.slots.length) {
+    if (v === 3) { const i = room.slots.findLastIndex(s => s.kind === 'cpu' || s.kind === 'guest' && !s.on); if (i < 0) { sheet('<h2>4人つながっています</h2><p>三人打ちにするには、誰か1人に部屋を出てもらってください。</p><button class="pri" data-x="close">閉じる</button>'); return; } room.slots.splice(i, 1); }
+    else room.slots.push({ name: CPU.find(n => !room.slots.some(s => s.name === n)) || 'CPU', kind: 'cpu', on: true });
+  }
+  room.rule[k] = v; sync(); };
 $('start').onclick = startGame;
 const quit = () => { if (room) room.slots.forEach(s => { send(s, { k: 'bye' }); const p = s.pc; if (p) setTimeout(() => p.close(), 300); }); if (me && me.pc) me.pc.close(); room = me = null; if (location.hash) history.replaceState(null, '', location.pathname); $('ov').classList.remove('on'); home(); };
 $('lbBack').onclick = quit;
@@ -950,7 +968,7 @@ function paint(v, s, host) {
   const k = v.last.n + '/' + (v.opts ? v.opts.type : ''); if (k !== optKey) { optKey = k; mode = null; }
   if (sel !== null && !v.hand.includes(sel)) sel = null;
   if (v.last.n !== lastEv) {
-    lastEv = v.last.n; const t = v.last.t, w = { pon: 'ポン', chi: 'チー', kan: 'カン', riichi: 'リーチ', ron: 'ロン', tsumo: 'ツモ' }[t];
+    lastEv = v.last.n; const t = v.last.t, w = { pon: 'ポン', chi: 'チー', kan: 'カン', riichi: 'リーチ', ron: 'ロン', tsumo: 'ツモ', kita: '北' }[t];
     if (t === 'discard' || t === 'riichi') beep(260 + Math.random() * 40, .07, 'square', .07);
     if (w) { (v.last.seats || [v.last.seat]).forEach(x => say(x, w)); beep(t === 'ron' || t === 'tsumo' ? 880 : 520, .3); }
     else if (t === 'draw' && v.last.seat === v.seat) beep(420, .05, 'sine', .08);
@@ -959,7 +977,7 @@ function paint(v, s, host) {
   draw(); const x = autoMove(v); if (x) setTimeout(() => { if (V === v && v.opts) act(x); }, 260);
 }
 const auto = { win: false, call: false, giri: false };
-function autoMove(v) { const o = v.opts; if (!o) return null; if (o.type === 'claim') return o.ron ? auto.win ? { a: 'ron' } : null : auto.call ? { a: 'pass' } : null; if (o.type === 'act') { if (o.tsumo) return auto.win ? { a: 'tsumo' } : null; if (auto.giri && v.drawn !== null && !o.riichi && !o.ankan && !o.kakan) return { a: 'discard', id: v.drawn }; } return null; }
+function autoMove(v) { const o = v.opts; if (!o) return null; if (o.type === 'claim') return o.ron ? auto.win ? { a: 'ron' } : null : auto.call ? { a: 'pass' } : null; if (o.type === 'act') { if (o.tsumo) return auto.win ? { a: 'tsumo' } : null; if (auto.giri && v.drawn !== null && !o.riichi && !o.ankan && !o.kakan && !('kita' in o)) return { a: 'discard', id: v.drawn }; } return null; }
 function drawAuto() { $('auto').innerHTML = [['win', '自動<br>和了'], ['call', '鳴き<br>なし'], ['giri', 'ツモ<br>切り']].map(([k, l]) => `<button data-k="${k}" aria-pressed="${auto[k]}">${l}</button>`).join(''); }
 $('auto').onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; auto[b.dataset.k] = !auto[b.dataset.k]; drawAuto(); const x = V && autoMove(V); if (x) act(x); }; drawAuto();
 setInterval(() => { let l = ''; if (V && V.opts && V.opts.type !== 'next' && dueAt) { const r = Math.max(0, dueAt - Date.now()), b = V.bank || 0; l = r > b ? Math.ceil((r - b) / 1000) + (b >= 1000 ? '+' + Math.round(b / 1000) : '') : String(Math.ceil(r / 1000)); } if ($('sec').textContent !== l) $('sec').textContent = l; }, 200);
@@ -967,12 +985,13 @@ const STP = ['よろしく', 'ナイス', 'ありがとう', 'まって', 'は�
 $('stamp').onclick = () => sheet(`<h2>声をかける</h2><div class="stp">${STP.map((s, i) => `<button class="line" data-x="stp" data-i="${i}">${s}</button>`).join('')}</div><button class="pri" data-x="close">閉じる</button>`, 'stp');
 function shout(seat, i) { if (V && STP[i]) say(seat, STP[i], 1); }
 function relay(seat, i) { if (!room || !room.g || !STP[i]) return; room.slots.forEach(s => human(s) && send(s, { k: 'say', s: seat, i })); shout(seat, i); }
+const place = s => { const n = V.p.length, r = (s - V.seat + n) % n; return n === 3 && r === 2 ? 3 : r; };
 const POS = [[50, 72], [76, 50], [50, 28], [24, 50]];
 const LPOS = [[50, 60], [69, 42], [50, 20], [31, 42]];
-function say(seat, w, soft) { const r = (seat - V.seat + 4) % 4, d = document.createElement('div'), land = document.body.classList.contains('land'), P = (land ? LPOS : POS)[r]; d.className = soft ? 'say s' : 'say'; d.textContent = w; d.style.left = P[0] + '%'; d.style.top = P[1] + '%'; setTimeout(() => $(land ? 'fx' : 'tbl').append(d), 0); setTimeout(() => d.remove(), soft ? 2250 : 1150); }
+function say(seat, w, soft) { const r = place(seat), d = document.createElement('div'), land = document.body.classList.contains('land'), P = (land ? LPOS : POS)[r]; d.className = soft ? 'say s' : 'say'; d.textContent = w; d.style.left = P[0] + '%'; d.style.top = P[1] + '%'; setTimeout(() => $(land ? 'fx' : 'tbl').append(d), 0); setTimeout(() => d.remove(), soft ? 2250 : 1150); }
 function meldHtml(m, seat) {
   if (m.k === 'ankan') return `<span class="meld">${back}${tile(m.tiles[1])}${tile(m.tiles.find(i => AKA.has(i)) ?? m.tiles[2])}${back}</span>`;
-  const rel = (m.from - seat + 4) % 4, rest = m.tiles.filter(i => i !== m.called && i !== m.added), c = m.k === 'kakan' ? `<span class="add"><span class="sw">${tile(m.called)}</span><span class="sw" style="position:absolute;left:0;bottom:calc(var(--w)*1)">${tile(m.added)}</span></span>` : `<span class="sw">${tile(m.called)}</span>`;
+  const n = V.p.length, r0 = (m.from - seat + n) % n, rel = n === 3 && r0 === 2 ? 3 : r0, rest = m.tiles.filter(i => i !== m.called && i !== m.added), c = m.k === 'kakan' ? `<span class="add"><span class="sw">${tile(m.called)}</span><span class="sw" style="position:absolute;left:0;bottom:calc(var(--w)*1)">${tile(m.added)}</span></span>` : `<span class="sw">${tile(m.called)}</span>`;
   const a = rest.map(i => tile(i)); a.splice(rel === 3 ? 0 : rel === 2 ? 1 : a.length, 0, c); return `<span class="meld">${a.join('')}</span>`;
 }
 function draw() {
@@ -980,13 +999,13 @@ function draw() {
   $('dora').innerHTML = '<span>ドラ<br>表示</span>' + Array.from({ length: 5 }, (_, i) => i < v.dora.length ? tile(v.dora[i]) : back).join('');
   $('pot').innerHTML = `${v.honba}本場<br>供託 ${(v.sticks * 1000).toLocaleString()}`;
   let h = '<div class="cloth"></div>', N = '';
-  for (let r = 0; r < 4; r++) {
-    const s = (st + r) % 4, p = v.p[s], rows = [[], [], []];
+  for (let s = 0; s < v.p.length; s++) {
+    const r = place(s), p = v.p[s], rows = [[], [], []];
     p.pond.forEach((d, i) => { const now = i === p.pond.length - 1 && v.last.seat === s && (v.last.t === 'discard' || v.last.t === 'riichi'); const c = [d.giri ? 'giri' : '', d.called ? 'gone' : '', T(d.id) === hot || now && v.opts && v.opts.type === 'claim' ? 'hl' : '', now && evShown !== v.last.n ? 'new' : ''].join(' '); rows[Math.min(2, i / 6 | 0)].push(d.riichi ? `<span class="sw">${tile(d.id, c)}</span>` : tile(d.id, c)); });
-    const wind = (s - v.dealer + 4) % 4, now = v.turn === s && v.phase !== 'result' && v.phase !== 'end' && v.phase !== 'over';
+    const wind = (s - v.dealer + v.p.length) % v.p.length, now = v.turn === s && v.phase !== 'result' && v.phase !== 'end' && v.phase !== 'over';
     h += `<div class="sd s${r} ${r ? '' : 'me'} ${r === 2 ? 'up' : ''}" style="transform:rotate(${-90 * r}deg)"><div class="pond">${rows.map(x => `<div>${x.join('')}</div>`).join('')}</div><div class="wall">${r ? back.repeat(p.n - (p.d ? 1 : 0)) + (p.d ? `<span class="g">${back}</span>` : '') : ''}${p.melds.map(m => meldHtml(m, s)).join('')}</div></div>`;
-    h += `<div class="nm n${r}">${esc(S[s].name)}<small>${S[s].kind === 'guest' && !S[s].on ? '代打ち中' : S[s].kind === 'cpu' ? 'CPU' : ''}</small></div>`;
-    N += `<div class="pl p${r} ${now ? 'now' : ''}"><i style="background:${['#a8432f', '#2f6f9f', '#7a5a9e', '#2f7d55'][s]}">${esc([...S[s].name][0] || '友')}</i><span>${esc(S[s].name)}</span>${S[s].kind === 'guest' && !S[s].on ? '<span>代打ち中</span>' : ''}</div>`;
+    h += `<div class="nm n${r}">${esc(S[s].name)}<small>${S[s].kind === 'guest' && !S[s].on ? '代打ち中' : S[s].kind === 'cpu' && !p.nuki ? 'CPU' : ''}</small>${p.nuki ? `<em class="nk">北×${p.nuki}</em>` : ''}</div>`;
+    N += `<div class="pl p${r} ${now ? 'now' : ''}"><i style="background:${['#a8432f', '#2f6f9f', '#7a5a9e', '#2f7d55'][s]}">${esc([...S[s].name][0] || '友')}</i><span>${esc(S[s].name)}</span>${S[s].kind === 'guest' && !S[s].on ? '<span>代打ち中</span>' : ''}${p.nuki ? `<em class="nk">北×${p.nuki}</em>` : ''}</div>`;
     p._sc = `<div class="sd ${r === 2 ? 'up' : ''}" style="transform:rotate(${-90 * r}deg)">${p.riichi ? '<div class="bou"></div>' : ''}<div class="sc ${wind ? '' : 'dl'} ${now ? 'now' : ''}"><b>${WIND[wind]}</b>${v.score[s]}</div></div>`;
   }
   $('names').innerHTML = N; $('mym').innerHTML = v.p[st].melds.map(m => meldHtml(m, st)).join('');
@@ -1009,8 +1028,8 @@ function drawActs() {
     else if (mode === 'kan') { (o.ankan || []).forEach(t => A.push(`<button class="ch" data-a='${JSON.stringify({ a: 'ankan', t })}'>${face(t)}暗槓</button>`)); (o.kakan || []).forEach(i => A.push(`<button class="ch" data-a='${JSON.stringify({ a: 'kakan', id: i })}'>${tile(i)}加槓</button>`)); b('戻る', { m: null }, 'line'); }
     else {
       if (o.tsumo) b('ツモ', { a: 'tsumo' }, 'red'); if (o.riichi) b('リーチ', { m: 'riichi' }, 'pri');
-      const n = (o.ankan || []).length + (o.kakan || []).length; if (n) b('カン', n > 1 ? { m: 'kan' } : o.ankan ? { a: 'ankan', t: o.ankan[0] } : { a: 'kakan', id: o.kakan[0] }); if (o.kyushu) b('九種九牌', { a: 'kyushu' });
-      if (q.riichi && (o.tsumo || o.ankan)) b('切る', { a: 'discard', id: v.drawn }, 'line');
+      const n = (o.ankan || []).length + (o.kakan || []).length; if (n) b('カン', n > 1 ? { m: 'kan' } : o.ankan ? { a: 'ankan', t: o.ankan[0] } : { a: 'kakan', id: o.kakan[0] }); if ('kita' in o) b('北', { a: 'kita' }, 'pri'); if (o.kyushu) b('九種九牌', { a: 'kyushu' });
+      if (q.riichi && (o.tsumo || o.ankan || 'kita' in o)) b('切る', { a: 'discard', id: v.drawn }, 'line');
     }
     if (sel !== null && !q.riichi) { const c = MJ.counts(v.hand); c[T(sel)]--; h = waitsHtml(c, q.melds, '待ち') || h; }
     if (!A.length && !h && (q.riichi || v.wind + v.kyoku === 0 && q.pond.length < 3)) h = `<span class="muted">${q.riichi ? 'リーチ中' : tap2 ? '牌を2回タップで切る' : '牌をタップで切る'}</span>`;
@@ -1042,7 +1061,7 @@ function drawEnd() {
   }
   if (v.phase !== 'result' || !v.result) { if (/^r|over/.test(sheetKey) && $('ov').classList.contains('on')) { $('ov').classList.remove('on'); sheetKey = ''; } return; }
   const r = v.result, key = 'r' + v.last.n + (v.opts ? 'a' : 'b'); if (sheetKey === key) return; let h = '';
-  const dl = () => `<div class="res">${[0, 1, 2, 3].map(i => (v.seat + i) % 4).map(s => `<span>${esc(S[s].name)}</span><span>${r.after[s].toLocaleString()}</span><span class="${cls(r.delta[s])}">${sg(r.delta[s])}</span>`).join('')}</div>`;
+  const dl = () => `<div class="res">${v.p.map((_, i) => (v.seat + i) % v.p.length).map(s => `<span>${esc(S[s].name)}</span><span>${r.after[s].toLocaleString()}</span><span class="${cls(r.delta[s])}">${sg(r.delta[s])}</span>`).join('')}</div>`;
   if (r.type === 'win') {
     h = r.wins.map(w => `<h2>${esc(S[w.seat].name)} ${w.tsumo ? 'ツモ' : 'ロン'}</h2><span class="muted">${w.tsumo ? '' : esc(S[w.from].name) + 'から'}${w.pao >= 0 ? ' 責任払い ' + esc(S[w.pao].name) : ''}</span>${handHtml(w.hand, w.melds, w.seat, w.tile)}<ul class="yk">${w.yaku.map(y => `<li><span>${y[0]}</span><span>${w.ym ? (y[1] > 1 ? 'ダブル役満' : '役満') : y[1] + '翻'}</span></li>`).join('')}</ul><div class="pt"><small>${w.ym ? '' : w.fu + '符' + w.han + '翻 '}${w.rank}</small>${w.each ? w.each.length > 1 ? w.each[0].toLocaleString() + '・' + w.each[1].toLocaleString() : w.each[0].toLocaleString() + 'オール' : w.pts.toLocaleString()}</div>`).join('') + `<div class="dr2"><span>ドラ表示 ${r.dora.map(i => tile(i)).join('')}</span>${r.ura ? `<span>裏 ${r.ura.map(i => tile(i)).join('')}</span>` : ''}</div>`;
   } else h = `<h2>${esc(r.why)}</h2>${r.type === 'draw' && r.nag.length ? `<p>${r.nag.map(s => esc(S[s].name)).join('、')}</p>` : ''}${r.show.map(x => `<div style="margin-top:12px"><b>${esc(S[x.seat].name)}</b> <span class="muted">${x.waits ? '聴牌 待ち ' + x.waits.map(NM).join('・') : ''}</span>${handHtml(x.hand, x.melds, x.seat)}</div>`).join('') || (r.type === 'draw' ? '<p class="muted">全員ノーテン</p>' : '')}`;
