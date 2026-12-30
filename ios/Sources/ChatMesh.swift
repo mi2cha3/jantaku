@@ -110,6 +110,13 @@ final class ChatMesh: NSObject, WKScriptMessageHandler {
         if link.open { emit(["t": "link", "id": id, "on": false]) }
     }
 
+    private func opened(_ link: Link, _ peer: MCPeerID) {
+        guard !link.open else { return }
+        link.peer = peer
+        link.open = true
+        emit(["t": "link", "id": link.uid, "on": true])
+    }
+
     private func emit(_ m: [String: Any]) {
         guard let data = try? JSONSerialization.data(withJSONObject: m), let json = String(data: data, encoding: .utf8) else { return }
         web?.evaluateJavaScript("window.__chat && window.__chat(\(json))", completionHandler: nil)
@@ -162,10 +169,7 @@ extension ChatMesh: MCSessionDelegate {
             guard let link = self.links.values.first(where: { $0.session === session }) else { return }
             switch state {
             case .connected:
-                guard !link.open else { return }
-                link.peer = peerID
-                link.open = true
-                self.emit(["t": "link", "id": link.uid, "on": true])
+                self.opened(link, peerID)
             case .notConnected:
                 self.close(link.uid)
             default:
@@ -178,6 +182,7 @@ extension ChatMesh: MCSessionDelegate {
         guard let text = String(data: data, encoding: .utf8) else { return }
         DispatchQueue.main.async {
             guard let link = self.links.values.first(where: { $0.session === session }) else { return }
+            self.opened(link, peerID) // 接続の知らせより先にデータが届くことがある
             self.emit(["t": "data", "id": link.uid, "d": text])
         }
     }

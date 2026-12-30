@@ -219,7 +219,7 @@ details summary{min-height:44px;display:flex;align-items:center;color:var(--soft
 .ing .cp{right:auto;width:min(88%,360px);box-shadow:6px 0 24px #000a}
 .land.ing .cp{width:calc(var(--sl) + 320px);bottom:var(--hz);padding:0 0 0 var(--sl);border-radius:0 0 14px 0;background:#07302bf2}
 #chat.typing{inset:auto;left:0;top:var(--vt,0);width:100%;height:var(--vh,100%);transform:none}
-#chat.typing .cp{inset:0;width:auto;border-radius:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+#chat.typing .cp{inset:0;background:#07302b;width:auto;border-radius:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
 #chat.short .ct,#chat.short #con,#chat.short #cset{display:none}
 .ct{display:flex;align-items:center;gap:4px;padding:6px 8px 6px 16px}.ct h2{font-size:22px;flex:1}.ct button{background:none;padding:0 12px;font-size:14px}
 #cset{padding:0 16px 8px;border-bottom:1px solid #1c564d}#cset .f{margin:0 0 4px}#cset input{background:#0b3b36}
@@ -1268,9 +1268,9 @@ if (CH) {
   }
   window.__chat = m => {
     if (m.t === 'reset') { links.clear(); near.clear(); note(''); draw(); }
-    else if (m.t === 'link' && m.on) { links.add(m.id); note(''); CH.postMessage({ t: 'send', to: [m.id], d: JSON.stringify({ k: 'have', m: Object.fromEntries(list.map(x => [x.i, digest(x)])) }) }); hello(); }
+    else if (m.t === 'link' && m.on) { if (links.has(m.id)) return; links.add(m.id); note(''); CH.postMessage({ t: 'send', to: [m.id], d: JSON.stringify({ k: 'have', m: Object.fromEntries(list.map(x => [x.i, digest(x)])) }) }); hello(); }
     else if (m.t === 'link') { links.delete(m.id); const o = near.get(m.id); if (o) o.t = Math.min(o.t, Date.now() - GONE + 7000); } // 別の経路で届くかもしれないので少し待つ
-    else if (m.t === 'data') { let p; try { p = JSON.parse(m.d); } catch { return; } if (p && links.has(m.id)) take(m.id, p); }
+    else if (m.t === 'data') { let p; try { p = JSON.parse(m.d); } catch { return; } if (!p) return; if (!links.has(m.id)) window.__chat({ t: 'link', id: m.id, on: true }); take(m.id, p); } // 相手が先につながったとき、最初の知らせを落とさない
     else if (m.t === 'err') note('近くのiPhoneを探せません。「設定」→「雀卓」で「ローカルネットワーク」をオンにし、Wi-Fiもオンにしてください。', true);
   };
   setInterval(hello, 5000);
