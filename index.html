@@ -59,6 +59,7 @@ input[type=text],textarea{width:100%;min-height:44px;border:0;border-radius:10px
     <div class="btns">
       <button class="pri" id="bHost">友達と打つ(部屋を作る)</button>
       <div class="two"><button id="bJoin">QRで参加</button><button id="bSolo">CPUと打つ</button></div>
+      <button class="cb" id="bChat" data-chat>チャット(近くの全員)<b></b></button>
       <button class="line" id="bResume" hidden>前の対局を続きから</button>
     </div>
     <div class="muted" id="off">オフライン準備を確認しています</div>
@@ -186,7 +187,7 @@ details summary{min-height:44px;display:flex;align-items:center;color:var(--soft
 #insets{position:fixed;visibility:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 </style>
 <main id="game" class="scr"><div class="wrap">
-  <div class="top"><div class="do" id="dora"></div><p id="pot"></p><div id="auto"></div><button id="stamp" aria-label="スタンプ">声</button><button id="gm">メニュー</button></div>
+  <div class="top"><div class="do" id="dora"></div><p id="pot"></p><div id="auto"></div><button class="cb" data-chat aria-label="チャット">話<b></b></button><button id="stamp" aria-label="スタンプ">声</button><button id="gm">メニュー</button></div>
   <div class="play"><div id="stage"><div id="tbl" aria-label="卓"></div></div><div id="names"></div><div id="fx"></div><div class="ctl"><div id="actw"><div id="acts" aria-live="polite"></div><b id="sec"></b></div><div id="mine"><div id="hand"></div><div id="mym"></div></div></div></div>
 </div></main>
 
@@ -203,6 +204,47 @@ details summary{min-height:44px;display:flex;align-items:center;color:var(--soft
 .res{display:grid;grid-template-columns:1fr auto auto;gap:4px 14px;margin:14px 0 4px;font-variant-numeric:tabular-nums;border-top:2px solid #22190c;padding-top:10px}.res span:nth-child(3n+2),.res span:nth-child(3n){text-align:right}.plus{color:#0b6b52;font-weight:700}.minus{color:var(--red);font-weight:700}
 .sheet .opt{border-bottom:1px solid #e4d8b6}.sheet .opt button{width:auto;margin:0;min-height:44px}.sheet .seg{background:#e9ddb9}.sheet .seg button{color:#5b4c2e}
 </style>
+<style>
+/* チャット(iPhoneアプリ版だけ) */
+.cb{display:none;position:relative}.ch .cb{display:block}
+.cb b{position:absolute;right:-5px;top:-7px;min-width:22px;padding:0 6px;font:700 13px/22px system-ui;border-radius:11px;background:var(--red);color:#fff;text-align:center}.cb b:empty{display:none}
+.ch .top .cb b{right:-4px;top:-4px}
+#cfl{position:fixed;z-index:10;right:calc(16px + env(safe-area-inset-right));bottom:calc(16px + env(safe-area-inset-bottom));min-height:52px;border-radius:26px;box-shadow:0 4px 14px #0008;display:none}
+.ch #lobby.on~#cfl,.ch #link.on~#cfl{display:block}.ch #lobby .in,.ch #link .in{padding-bottom:96px}
+.lay{position:fixed;inset:0;pointer-events:none;z-index:18}
+.land.ing .lay{left:0;top:0;right:auto;bottom:auto;width:var(--W);height:var(--HH);transform-origin:0 0}.rot.ing .lay{transform:translateX(var(--HH)) rotate(90deg)}
+#chat{display:none}#chat.on{display:block}
+.cp{pointer-events:auto;position:absolute;inset:0;display:flex;flex-direction:column;background:#07302b;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);animation:slide .18s ease-out}
+@keyframes slide{from{transform:translateX(-24px);opacity:0}}
+.ing .cp{right:auto;width:min(88%,360px);box-shadow:6px 0 24px #000a}
+.land.ing .cp{width:calc(var(--sl) + 320px);bottom:var(--hz);padding:0 0 0 var(--sl);border-radius:0 0 14px 0;background:#07302bf2}
+#chat.typing{inset:auto;left:0;top:var(--vt,0);width:100%;height:var(--vh,100%);transform:none}
+#chat.typing .cp{inset:0;width:auto;border-radius:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+#chat.short .ct,#chat.short #con,#chat.short #cset{display:none}
+.ct{display:flex;align-items:center;gap:4px;padding:6px 8px 6px 16px}.ct h2{font-size:22px;flex:1}.ct button{background:none;padding:0 12px;font-size:14px}
+#cset{padding:0 16px 8px;border-bottom:1px solid #1c564d}#cset .f{margin:0 0 4px}#cset input{background:#0b3b36}
+#con{display:flex;gap:6px 14px;flex-wrap:wrap;padding:4px 16px 10px;font-size:14px;border-bottom:1px solid #1c564d;max-height:84px;overflow:auto;flex:none}
+#con span{display:inline-flex;align-items:center;gap:6px}#con span::before{content:"";width:8px;height:8px;border-radius:50%;background:#6fd08c}#con .muted::before{display:none}
+#clog{flex:1;min-height:0;overflow:auto;padding:12px 16px;display:flex;flex-direction:column;gap:10px;overscroll-behavior:contain}
+#clog>:first-child{margin-top:auto}
+.cm{max-width:86%;align-self:flex-start}.cm.my{align-self:flex-end;text-align:right}
+.cm small{display:block;font-size:12px;line-height:1.4;color:var(--soft)}
+.cm p{display:inline-block;text-align:left;margin:2px 0;padding:7px 12px;border-radius:12px;background:#17594f;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text}.cm.my p{background:var(--ivory);color:#22190c}
+.cm button{display:block;min-height:44px;padding:0 14px;font-size:14px}
+#cf{display:flex;gap:8px;padding:8px 12px 10px;border-top:1px solid #1c564d}#cf input{flex:1;background:#0b3b36}#cf button{flex:none}
+#cnt{padding:0 16px;font-size:13px;color:#ffd08a}#cnt:empty{display:none}
+#inv{display:none;z-index:30}#inv.on{display:block}
+#inv>div{pointer-events:auto;position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 10px);transform:translateX(-50%);width:min(94%,440px);background:var(--ivory);color:#22190c;border-radius:14px;padding:12px 16px;box-shadow:0 8px 28px #000b}
+.land.ing #inv>div{top:10px}#inv p{margin:0;font-weight:700}#inv small{display:block;color:#75664a}#inv .two{margin-top:10px}#inv .line{color:#22190c;box-shadow:inset 0 0 0 1.5px #cdbb8d}
+</style>
+<button class="cb pri" id="cfl" data-chat>チャット<b></b></button>
+<div class="lay" id="chat"><section class="cp" aria-label="チャット">
+  <div class="ct"><h2>チャット</h2><button id="csb" aria-expanded="false">設定</button><button id="cx">閉じる</button></div>
+  <div id="cset" hidden><label class="f" for="cn"><span>名前</span><input type="text" id="cn" maxlength="8" autocomplete="off"></label><div class="opt"><span>新着の音</span><div class="seg" id="cs"><button data-v="1">オン</button><button data-v="">オフ</button></div></div></div>
+  <div id="con"></div><div id="clog" role="log"></div><div id="cnt" role="status"></div>
+  <form id="cf"><input type="text" id="ci" maxlength="50" autocomplete="off" enterkeyhint="send" aria-label="発言" placeholder="近くの全員へ(50文字まで)"><button class="pri" id="cg">送る</button></form>
+</section></div>
+<div class="lay" id="inv" role="alertdialog"></div>
 <div id="insets"></div><div id="ov"><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
 
 <script>
@@ -785,7 +827,7 @@ const Net = (() => {
 {
 const $ = i => document.getElementById(i), { T, AKA, WIND } = MJ, esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const LS = { get(k, d) { try { const v = localStorage.getItem('jt.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem('jt.' + k, JSON.stringify(v)); } catch { } }, del(k) { try { localStorage.removeItem('jt.' + k); } catch { } } };
-const inClaude = !!window.claude || /claude/.test(location.hostname), NAT = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.mj, LOCAL = !!window.JT_LOCAL, canP2P = !!NAT || LOCAL || Net.ok && !inClaude, canCam = !!(window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+const inClaude = !!window.claude || /claude/.test(location.hostname), NAT = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.mj, CH = NAT && window.webkit.messageHandlers.chat, LOCAL = !!window.JT_LOCAL, canP2P = !!NAT || LOCAL || Net.ok && !inClaude, canCam = !!(window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
 
 /* ---- 牌の絵柄 ---- */
 (() => {
@@ -915,9 +957,9 @@ const mkApp = (post, net) => {
   let hostUid = '', code = '';
   if (!net) $('bJoin').textContent = '近くの部屋に入る';
   return {
-    net, get code() { return code; },
-    enter(c) { role = 'browse'; show('link'); enter(c); },
-    host(resume) { role = 'host'; code = ''; post({ t: 'host', name: myName(), uid, resume }); },
+    net, get code() { return code; }, get host_() { return role === 'host' ? uid : hostUid; }, // host_: いまいる部屋の親機
+    enter(c) { role = 'browse'; rooms = []; show('link'); if (!net) { $('lkT').textContent = '部屋に入る'; $('lkBody').innerHTML = '<p class="muted">誘ってくれた人の部屋を探しています。</p>'; setTimeout(() => want === c && role === 'browse' && msg('部屋が見つかりません。対局は中継されないので、親機の人の近くへ行ってください。'), 20000); } enter(c); },
+    host(resume) { role = 'host'; code = want = going = ''; post({ t: 'host', name: myName(), uid, resume }); },
     browse() { role = 'browse'; want = going = ''; rooms = []; show('link'); msg(''); $('lkT').textContent = net ? '部屋に入る' : '近くの部屋'; if (LOCAL) { $('lkBody').innerHTML = '<p class="muted">部屋ができると、自動で入ります。</p>'; enter(ONE); } else if (net) {
       $('lkBody').innerHTML = `<p class="step"><b>親機の画面に出ている6桁の番号</b></p><input type="text" id="rc" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="000000" style="font-size:32px;text-align:center;letter-spacing:.2em;margin:10px 0"><button class="pri" id="rgo" style="width:100%">入る</button><button class="line" id="rqr" style="width:100%;margin-top:26px">ネットを使わず、QRで直接つなぐ</button>`;
       $('rgo').onclick = () => { const c = $('rc').value.replace(/[０-９]/g, d => String.fromCharCode(d.charCodeAt(0) - 0xfee0)).replace(/\D/g, ''); if (c.length !== 6) return msg('6桁の番号を入れてください。'); enter(c); };
@@ -1181,6 +1223,117 @@ $('sheet').onclick = e => {
   else if (x === 'again') { $('ov').classList.remove('on'); sheetKey = ''; startGame(); }
 };
 addEventListener('beforeunload', e => { if (room && room.g && !room.solo && room.g.phase !== 'over') { e.preventDefault(); e.returnValue = ''; } });
+
+/* ===== チャット: 近くの全員に届く(iPhoneアプリ版だけ) =====
+   つながった相手同士で3段階まで中継する。同じ知らせは番号で見分けて一度だけ扱う。
+   包み: i=番号 h=残りの段数 k=種類(p在席 m発言 a届いた v誘い)。つながった直後だけ have/sync で履歴を突き合わせる。 */
+if (CH) {
+  const HOP = 3, MAX = 100, GONE = 16000, EXPIRE = 120000, links = new Set(), seen = new Map(), near = new Map(), box = $('chat'), log = $('clog');
+  const rid = () => Array.from({ length: 12 }, () => MJ.rnd(36).toString(36)).join(''), str = (v, n) => [...String(v ?? '')].slice(0, n).join(''), nick = () => LS.get('name', '') || '名無し';
+  let list = LS.get('chat', []), unread = new Set(LS.get('chatNew', [])), ding = LS.get('chatSnd', true), seq = 0, invT = 0, noteT = 0;
+  const has = i => list.find(m => m.i === i), isOpen = () => box.classList.contains('on');
+  const tx = (p, not) => { const to = [...links].filter(l => l !== not); if (to.length) CH.postMessage({ t: 'send', to, d: JSON.stringify(p) }); };
+  const mark = (i, h) => { seen.delete(i); seen.set(i, h); if (seen.size > 3000) seen.delete(seen.keys().next().value); };
+  const flood = (p, not) => { p.i = rid(); p.h = HOP; mark(p.i, HOP); tx(p, not); };
+  const hello = () => { seq = Math.max(seq + 1, Date.now()); flood({ k: 'p', u: uid, n: nick(), q: seq }); };
+  const save = () => { LS.set('chat', list); LS.set('chatNew', [...unread]); };
+  const digest = m => Object.keys(m.d).sort().map(u => u.slice(0, 4)).join('');
+  const names = d => { const r = {}; if (d && typeof d === 'object') for (const u of Object.keys(d).slice(0, 60)) r[str(u, 20)] = str(d[u], 8); return r; };
+  const clean = m => m && typeof m === 'object' && m.i && m.u && m.x ? { i: str(m.i, 20), u: str(m.u, 20), n: str(m.n, 8) || '名無し', x: str(m.x, 50), at: +m.at || 0, d: names(m.d) } : null;
+  /* 発言を履歴に加える。初めて見たものだけを返す */
+  function add(items) {
+    const fresh = [], dirty = { v: false };
+    for (const m of (Array.isArray(items) ? items : []).slice(0, MAX).map(clean)) {
+      if (!m) continue; const o = has(m.i);
+      if (o) { for (const u in m.d) if (!(u in o.d)) { o.d[u] = m.d[u]; dirty.v = true; } } else { list.push(m); fresh.push(m); }
+    }
+    list.sort((a, b) => a.at - b.at || (a.i < b.i ? -1 : 1)); list = list.slice(-MAX);
+    const kept = fresh.filter(m => list.includes(m)), got = kept.filter(m => m.u !== uid);
+    for (const m of got) { m.d[uid] = nick(); if (!isOpen()) unread.add(m.i); }
+    for (const i of unread) if (!has(i)) unread.delete(i);
+    if (kept.length || dirty.v) { save(); draw(); }
+    if (got.length && ding) beep(880, .16);
+    return { kept, got };
+  }
+  const ack = got => { if (got.length) flood({ k: 'a', u: uid, n: nick(), m: got.map(m => m.i) }); };
+  function take(from, p) {
+    if (p.k === 'have') { const items = list.filter(m => !p.m || p.m[m.i] !== digest(m)); if (items.length) CH.postMessage({ t: 'send', to: [from], d: JSON.stringify({ k: 'sync', m: items }) }); return; }
+    if (p.k === 'sync') { const { kept, got } = add(p.m); if (kept.length) flood({ k: 'm', m: kept }, from); ack(got); return; }
+    const h = Math.min(HOP, p.h | 0), i = str(p.i, 20), old = seen.get(i) || 0; if (!i || h <= old) return;
+    mark(i, h); if (h > 1) tx({ ...p, h: h - 1 }, from); if (old) return; // 近道で届き直したときは、中継だけやり直す
+    if (p.k === 'm') ack(add(p.m).got);
+    else if (p.k === 'a') { let ch = false; for (const id of Array.isArray(p.m) ? p.m.slice(0, MAX) : []) { const m = has(id); if (m && m.u !== p.u && !(p.u in m.d)) { m.d[str(p.u, 20)] = str(p.n, 8); ch = true; } } if (ch) { save(); draw(); } }
+    else if (p.k === 'p' && p.u && p.u !== uid) { const o = near.get(p.u), n = str(p.n, 8) || '名無し'; if (o && o.q >= p.q) return; near.set(p.u, { n, q: +p.q || 0, t: Date.now() }); if (!o || o.n !== n) draw(); }
+    else if (p.k === 'v' && p.to === uid) invited(p);
+  }
+  window.__chat = m => {
+    if (m.t === 'reset') { links.clear(); near.clear(); note(''); draw(); }
+    else if (m.t === 'link' && m.on) { links.add(m.id); note(''); CH.postMessage({ t: 'send', to: [m.id], d: JSON.stringify({ k: 'have', m: Object.fromEntries(list.map(x => [x.i, digest(x)])) }) }); hello(); }
+    else if (m.t === 'link') { links.delete(m.id); const o = near.get(m.id); if (o) o.t = Math.min(o.t, Date.now() - GONE + 7000); } // 別の経路で届くかもしれないので少し待つ
+    else if (m.t === 'data') { let p; try { p = JSON.parse(m.d); } catch { return; } if (p && links.has(m.id)) take(m.id, p); }
+    else if (m.t === 'err') note('近くのiPhoneを探せません。「設定」→「雀卓」で「ローカルネットワーク」をオンにし、Wi-Fiもオンにしてください。', true);
+  };
+  setInterval(hello, 5000);
+  setInterval(() => { let ch = false; for (const [u, o] of near) if (Date.now() - o.t > GONE) { near.delete(u); ch = true; } if (ch) draw(); }, 2000);
+
+  /* 画面 */
+  function note(s, stay) { clearTimeout(noteT); $('cnt').textContent = s; if (s && !stay) noteT = setTimeout(() => note(''), 6000); }
+  const tag = (u, n) => { const same = u !== uid && nick() === n || [...near].some(([v, o]) => v !== u && o.n === n) || list.some(m => m.u !== u && m.n === n); return esc(n) + (same ? '#' + esc(u.slice(0, 3)) : ''); };
+  const clock = at => { const d = new Date(at), t = d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); return d.toDateString() === new Date().toDateString() ? t : `${d.getMonth() + 1}/${d.getDate()} ${t}`; };
+  function draw(down) {
+    document.querySelectorAll('.cb b').forEach(b => b.textContent = unread.size || '');
+    if (!isOpen()) return;
+    const end = down || log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+    $('con').innerHTML = near.size ? [...near].map(([u, o]) => `<span>${tag(u, o.n)}</span>`).join('') : '<span class="muted">近くでアプリを開いている人を探しています…</span>';
+    log.innerHTML = list.length ? list.map((m, k) => {
+      const my = m.u === uid, last = !list[k + 1] || list[k + 1].u !== m.u, d = Object.entries(m.d).filter(([u]) => u !== m.u);
+      return `<div class="cm${my ? ' my' : ''}"><small>${my ? '' : tag(m.u, m.n) + ' '}${clock(m.at)}</small><p>${esc(m.x)}</p>${my ? `<small>${d.length ? '届いた: ' + d.map(([u, n]) => tag(u, n)).join('、') : 'まだ誰にも届いていません'}</small>` : last && near.has(m.u) ? `<button class="line" data-iv="${esc(m.u)}">卓に誘う</button>` : ''}</div>`;
+    }).join('') : '<p class="muted">まだ発言はありません。<br>ここに書くと、近くでアプリを開いている全員に届きます。</p>';
+    if (end) log.scrollTop = log.scrollHeight;
+  }
+  const openChat = () => { box.classList.add('on'); unread.clear(); save(); draw(true); }, closeChat = () => { $('ci').blur(); $('cn').blur(); box.classList.remove('on', 'typing', 'short'); $('cset').hidden = true; $('csb').setAttribute('aria-expanded', false); };
+  document.querySelectorAll('[data-chat]').forEach(b => b.onclick = () => isOpen() ? closeChat() : openChat());
+  $('cx').onclick = closeChat;
+  $('cf').onsubmit = e => {
+    e.preventDefault(); const x = str($('ci').value.trim(), 50); if (!x) return; $('ci').value = '';
+    const m = { i: rid(), u: uid, n: nick(), x, at: Math.max(Date.now(), list.length && list[list.length - 1].u === uid ? list[list.length - 1].at + 1 : 0), d: {} };
+    add([m]); flood({ k: 'm', m: [m] }); draw(true);
+  };
+  $('cg').addEventListener('pointerdown', e => { if (document.activeElement === $('ci')) e.preventDefault(); }); // 送ってもキーボードを閉じない
+  const sndUI = () => $('cs').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', !!b.dataset.v === ding));
+  $('cs').onclick = e => { const b = e.target.closest('button'); if (b) { ding = !!b.dataset.v; LS.set('chatSnd', ding); sndUI(); } }; sndUI();
+  $('csb').onclick = () => { const h = $('cset').hidden = !$('cset').hidden; $('csb').setAttribute('aria-expanded', !h); $('cn').value = LS.get('name', ''); };
+  const rename = v => { const n = str(v.trim(), 8); if (n) LS.set('name', n); $('name').value = $('cn').value = LS.get('name', ''); hello(); draw(); return !!n; };
+  $('cn').onchange = () => rename($('cn').value); $('name').onchange = () => rename($('name').value);
+  /* 文字を打つ間は、キーボードに隠れない所へ縦向きで広げる */
+  const vv = window.visualViewport, place = () => { if (!vv) return; box.style.setProperty('--vh', vv.height + 'px'); box.style.setProperty('--vt', vv.offsetTop + 'px'); box.classList.toggle('short', box.classList.contains('typing') && vv.height < 300 && document.activeElement === $('ci')); if (box.classList.contains('typing')) log.scrollTop = log.scrollHeight; };
+  if (vv) { vv.addEventListener('resize', place); vv.addEventListener('scroll', place); }
+  box.addEventListener('focusin', e => { if (e.target.matches('input')) { box.classList.add('typing'); place(); } });
+  box.addEventListener('focusout', () => setTimeout(() => { if (!box.contains(document.activeElement) || !document.activeElement.matches('input')) box.classList.remove('typing', 'short'); }, 120));
+
+  /* 卓に誘う */
+  log.onclick = e => {
+    const b = e.target.closest('[data-iv]'); if (!b) return; const o = near.get(b.dataset.iv); if (!o) return;
+    if (room && room.solo) return note('CPUとの対局を終えてから誘ってください。');
+    if (room && !room.slots.some(s => s.kind === 'cpu' || s.kind === 'guest' && !s.on)) return note('いまの部屋は満席です。');
+    const made = !room && !me; if (made) { leaveLink(); hostNow(false); }
+    flood({ k: 'v', to: b.dataset.iv, u: uid, n: nick(), r: App.host_ }); note(`${o.n}さんを誘いました。${made ? '部屋を作って待っています。' : ''}`);
+  };
+  const hush = () => { clearTimeout(invT); $('inv').classList.remove('on'); };
+  function invited(p) {
+    const r = str(p.r, 20); if (!r || r === uid || me && App.host_ === r) return;
+    $('inv').innerHTML = `<div><p>${tag(str(p.u, 20), str(p.n, 8) || '名無し')}さんが卓に誘っています</p><small>${room || me ? '参加すると、いまの対局や部屋から抜けます。' : '2分たつと消えます。'}</small><div class="two"><button class="line" id="ivn">断る</button><button class="pri" id="ivy">参加する</button></div></div>`;
+    $('inv').classList.add('on'); if (ding) beep(660, .3); clearTimeout(invT); invT = setTimeout(hush, EXPIRE);
+    $('ivn').onclick = hush;
+    $('ivy').onclick = () => { hush(); closeChat(); leaveLink(); const go = () => App.enter(r); if (room || me) { V = null; quit(); setTimeout(go, 700); } else go(); };
+  }
+
+  document.body.classList.add('ch'); draw(); CH.postMessage({ t: 'start', uid });
+  if (!LS.get('name', '')) {
+    sheet('<h2>名前を決める</h2><p>対局とチャットで、友達にこの名前が見えます。あとから変えられます。</p><input type="text" id="fn" maxlength="8" autocomplete="off" placeholder="8文字まで" style="background:#fff;box-shadow:inset 0 0 0 1.5px #cdbb8d"><button class="pri" id="fk">決める</button>', 'name');
+    $('fk').onclick = () => { if (rename($('fn').value)) { $('ov').classList.remove('on'); sheetKey = ''; } else $('fn').focus(); };
+  }
+}
 
 /* ---- 圏外でも開けるように端末へ保存 ---- */
 (async () => {

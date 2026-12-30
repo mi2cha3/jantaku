@@ -16,6 +16,7 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     private struct Room { let id: String; let peer: MCPeerID; let name: String; let uid: String }
 
     weak var web: WKWebView?
+    let chat = ChatMesh()
     private let service = "jantaku-mj"
     private var role = Role.none
     private var me = MCPeerID(displayName: "player")

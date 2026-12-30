@@ -20,6 +20,7 @@ struct GameView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.userContentController.add(context.coordinator, name: "mj")
+        config.userContentController.add(context.coordinator.chat, name: "chat")
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
 
@@ -30,6 +31,7 @@ struct GameView: UIViewRepresentable {
         view.scrollView.bounces = false
         view.navigationDelegate = context.coordinator
         context.coordinator.web = view
+        context.coordinator.chat.web = view
 
         // 対局中に画面が消えると接続が切れるため、開いている間は消灯しない
         UIApplication.shared.isIdleTimerDisabled = true
