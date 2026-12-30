@@ -25,7 +25,8 @@ targets:
         UIStatusBarHidden: true
         ITSAppUsesNonExemptEncryption: false
         NSLocalNetworkUsageDescription: 近くのiPhoneを見つけて、直接つないで対局するために使います。
-        NSBonjourServices: [_jantaku-mj._tcp, _jantaku-mj._udp]
+        NSBonjourServices: [_jantaku-p2p._tcp]
+        UIBackgroundModes: [audio]
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
