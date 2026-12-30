@@ -1,0 +1,44 @@
+import SwiftUI
+import WebKit
+
+@main
+struct JantakuApp: App {
+    var body: some Scene {
+        WindowGroup {
+            GameView()
+                .ignoresSafeArea()
+                .statusBar(hidden: true)
+                .background(Color(red: 0.043, green: 0.231, blue: 0.212).ignoresSafeArea())
+        }
+    }
+}
+
+/// ゲーム本体(index.html)を表示する
+struct GameView: UIViewRepresentable {
+    func makeCoordinator() -> Bridge { Bridge() }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.userContentController.add(context.coordinator, name: "mj")
+        config.allowsInlineMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = []
+
+        let view = WKWebView(frame: .zero, configuration: config)
+        view.isOpaque = false
+        view.backgroundColor = .clear
+        view.scrollView.contentInsetAdjustmentBehavior = .never
+        view.scrollView.bounces = false
+        view.navigationDelegate = context.coordinator
+        context.coordinator.web = view
+
+        // 対局中に画面が消えると接続が切れるため、開いている間は消灯しない
+        UIApplication.shared.isIdleTimerDisabled = true
+
+        if let page = Bundle.main.url(forResource: "index", withExtension: "html") {
+            view.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
+        }
+        return view
+    }
+
+    func updateUIView(_ view: WKWebView, context: Context) {}
+}
