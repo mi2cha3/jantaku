@@ -396,7 +396,7 @@ function pay(base, seat, dealer, from) {
   return d;
 }
 
-const defaultRule = { len: 2, aka: true, kuitan: true, tobi: true, time: '5+20', dbl: true };
+const defaultRule = { len: 2, aka: true, kuitan: true, tobi: true, time: 0, uma: '10-30', dbl: true };
 function rnd(n) { const a = new Uint32Array(1), lim = 2 ** 32 - 2 ** 32 % n; do crypto.getRandomValues(a); while (a[0] >= lim); return a[0] % n; }
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
@@ -645,7 +645,8 @@ class Game {
     this.stamp++; this.opts = [null, null, null, null]; const n = this.nx;
     if (n.end) {
       const o = this.order(); this.score[o[0]] += this.sticks * 1000; this.sticks = 0;
-      const uma = [15, 5, -5, -15], pt = o.map((s, i) => (this.score[s] - 25000) / 1000 + uma[i]);
+      const big = this.rule.uma === '10-30', uma = big ? [50, 10, -10, -30] : [15, 5, -5, -15], ret = big ? 30000 : 25000; // 50 = ウマ30 + オカ20
+      const pt = o.map((s, i) => (this.score[s] - ret) / 1000 + uma[i]);
       this.over = o.map((s, i) => ({ seat: s, score: this.score[s], pt: Math.round(pt[i] * 10) / 10 })); this.phase = 'over'; this.onChange(); return;
     }
     this.wind = n.w; this.kyoku = n.k; this.honba = n.honba; this.startHand();
@@ -807,7 +808,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && $(
 /* ===== 部屋(ホスト側) ===== */
 let room = null, me = null; // me: 参加者側の接続
 const CPU = ['ツバメ', 'コマチ', 'ゲンさん'], myName = () => { const n = $('name').value.trim().slice(0, 8) || 'ホスト'; return n; };
-const newRoom = (solo, resume) => ({ solo, rule: { ...MJ.defaultRule, ...LS.get('rule2', {}), ...(resume ? resume.rule : {}) }, slots: resume ? resume.slots.map((s, i) => ({ name: s.name, kind: s.kind === 'guest' ? 'guest' : s.kind, on: s.kind !== 'guest' })) : [{ name: myName(), kind: 'me', on: true }, ...CPU.map(n => ({ name: n, kind: 'cpu', on: true }))], g: null, resume });
+const newRoom = (solo, resume) => ({ solo, rule: { ...MJ.defaultRule, ...LS.get('rule3', {}), ...(resume ? resume.rule : {}) }, slots: resume ? resume.slots.map((s, i) => ({ name: s.name, kind: s.kind === 'guest' ? 'guest' : s.kind, on: s.kind !== 'guest' })) : [{ name: myName(), kind: 'me', on: true }, ...CPU.map(n => ({ name: n, kind: 'cpu', on: true }))], g: null, resume });
 const human = s => s.kind === 'guest' && s.on;
 const send = (s, m) => { try { if (s.dc && s.dc.readyState === 'open') s.dc.send(JSON.stringify(m)); } catch { } };
 function attach(slot, pc, dc) {
@@ -833,17 +834,17 @@ function sync() {
 }
 function startGame() {
   if (!room.resume) MJ.shuffle(room.slots);
-  LS.set('rule2', room.rule);
+  LS.set('rule3', room.rule);
   room.g = new MJ.Game({ rule: room.rule, resume: room.resume, later: (ms, f) => setTimeout(() => { if (room && room.g) f(); }, ms), onChange: () => { if (!room || !room.g) return; if (room.g.phase === 'deal') LS.set('save', { ...room.g.save(), slots: pub(), solo: room.solo }); if (room.g.phase === 'over') LS.del('save'); sync(); } });
   room.resume = null; wake(); room.g.startHand();
 }
-const RULES = [['len', '長さ', [[1, '東風'], [2, '半荘']]], ['aka', '赤ドラ3枚', [[true, 'あり'], [false, 'なし']]], ['kuitan', '喰いタン', [[true, 'あり'], [false, 'なし']]], ['tobi', '0点未満で終了', [[true, 'あり'], [false, 'なし']]], ['dbl', 'ダブル役満', [[true, 'あり'], [false, 'なし']]], ['time', '持ち時間', [[0, 'なし'], ['3+5', '3+5'], ['5+20', '5+20'], ['60+0', '60']]]];
+const RULES = [['len', '長さ', [[1, '東風'], [2, '半荘']]], ['aka', '赤ドラ3枚', [[true, 'あり'], [false, 'なし']]], ['kuitan', '喰いタン', [[true, 'あり'], [false, 'なし']]], ['tobi', '0点未満で終了', [[true, 'あり'], [false, 'なし']]], ['dbl', 'ダブル役満', [[true, 'あり'], [false, 'なし']]], ['uma', 'ウマ・オカ', [['10-30', '10-30 オカあり'], ['5-15', '5-15 なし']]], ['time', '持ち時間', [[0, '無制限'], ['3+5', '3+5'], ['5+20', '5+20'], ['60+0', '60']]]];
 function drawLobby() {
   const host = !!room, d = host ? { slots: pub(), rule: room.rule, me: 0 } : me.lobby; if (!d) return; show('lobby');
   $('seats').innerHTML = d.slots.map((s, i) => `<div class="seat">${face(27 + i)}<div><b>${esc(s.name)}</b><span class="muted">${s.kind === 'cpu' ? 'CPU' : s.kind === 'me' ? (host ? 'あなた(親機)' : '親機') : !s.on ? '未接続(CPUが代打ち)' : i === d.me ? 'あなた' : '接続中'}</span></div>${host && !room.solo && s.kind !== 'me' ? `<button class="${s.kind === 'guest' && s.on ? 'line' : 'pri'}" data-inv="${i}">${s.kind === 'cpu' ? '招待' : s.on ? '入替' : '再接続'}</button>` : '<span></span>'}</div>`).join('');
   $('rules').innerHTML = RULES.map(([k, n, o]) => `<div class="opt"><span>${n}</span><div class="seg">${o.map(([v, l], j) => `<button data-r="${k}" data-j="${j}" aria-pressed="${d.rule[k] === v}" ${host && !room.resume ? '' : 'disabled'}>${l}</button>`).join('')}</div></div>`).join('');
   $('start').hidden = !host; $('start').textContent = host && room.resume ? '続きから再開する' : '対局を始める';
-  $('lbNote').textContent = host ? '空いた席はCPUが打ちます。席順は開始時に抽選します。25,000点持ち25,000点返し、ウマ5-15、オカなし。1位が30,000点に届かなければ延長します。' : '親機が対局を始めるのを待っています。';
+  $('lbNote').textContent = host ? '空いた席はCPUが打ちます。席順は開始時に抽選します。25,000点持ち。「10-30 オカあり」は30,000点返しで、1位にオカ20が付きます。1位が30,000点に届かなければ延長します。' : '親機が対局を始めるのを待っています。';
 }
 $('seats').onclick = e => { const b = e.target.closest('[data-inv]'); if (b) invite(room.slots[+b.dataset.inv]); };
 $('rules').onclick = e => { const b = e.target.closest('[data-r]'); if (b && room) { room.rule[b.dataset.r] = RULES.find(r => r[0] === b.dataset.r)[2][+b.dataset.j][0]; sync(); } };
