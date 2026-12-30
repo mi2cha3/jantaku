@@ -1,3 +1,4 @@
 ios/Generated/
 ios/*.xcodeproj/
 build/
+laptop/wifi.conf
