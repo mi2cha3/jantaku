@@ -785,7 +785,7 @@ const Net = (() => {
 {
 const $ = i => document.getElementById(i), { T, AKA, WIND } = MJ, esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const LS = { get(k, d) { try { const v = localStorage.getItem('jt.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem('jt.' + k, JSON.stringify(v)); } catch { } }, del(k) { try { localStorage.removeItem('jt.' + k); } catch { } } };
-const inClaude = !!window.claude || /claude/.test(location.hostname), NAT = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.mj, canP2P = !!NAT || Net.ok && !inClaude, canCam = !!(window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+const inClaude = !!window.claude || /claude/.test(location.hostname), NAT = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.mj, LOCAL = !!window.JT_LOCAL, canP2P = !!NAT || LOCAL || Net.ok && !inClaude, canCam = !!(window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
 
 /* ---- 牌の絵柄 ---- */
 (() => {
@@ -858,7 +858,7 @@ function drawLobby() {
   const host = !!room, d = host ? { slots: pub(), rule: room.rule, me: 0 } : me.lobby; if (!d) return; show('lobby');
   $('seats').innerHTML = d.slots.map((s, i) => `<div class="seat">${face(27 + i)}<div><b>${esc(s.name)}</b><span class="muted">${s.kind === 'cpu' ? 'CPU' : s.kind === 'me' ? (host ? 'あなた(親機)' : '親機') : !s.on ? '未接続(CPUが代打ち)' : i === d.me ? 'あなた' : '接続中'}</span></div>${host && !App && !room.solo && s.kind !== 'me' ? `<button class="${s.kind === 'guest' && s.on ? 'line' : 'pri'}" data-inv="${i}">${s.kind === 'cpu' ? '招待' : s.on ? '入替' : '再接続'}</button>` : '<span></span>'}</div>`).join('');
   const no = host && App && App.net && !room.solo; $('rno').hidden = !no;
-  if (no && $('rno').dataset.c !== App.code) { $('rno').dataset.c = App.code; $('rno').innerHTML = App.code ? `<span class="muted">部屋番号</span><strong>${App.code}</strong><p class="muted">友達は「部屋に入る」でこの番号を入れるか、下のQRをカメラで読みます。</p><div class="qr">${qrSvg(location.href.split('#')[0] + '#r=' + App.code)}</div><button class="line" id="rcp">リンクをコピー</button>` : '<p class="muted">部屋を用意しています…<br>進まないときは、ネットにつながっているか確かめてください。</p>'; if ($('rcp')) $('rcp').onclick = async () => { try { await navigator.clipboard.writeText(location.href.split('#')[0] + '#r=' + App.code); $('rcp').textContent = 'コピーしました'; } catch { $('rcp').textContent = 'コピーできませんでした'; } }; }
+  if (no && $('rno').dataset.c !== App.code) { $('rno').dataset.c = App.code; $('rno').innerHTML = LOCAL ? `<p class="muted">友達は同じWi-Fiでこのページを開き、「部屋に入る」を押すだけです。</p><div class="qr">${qrSvg(location.origin)}</div><b>${esc(location.origin)}</b><p class="muted">このQRはいつも同じです</p>` : App.code ? `<span class="muted">部屋番号</span><strong>${App.code}</strong><p class="muted">友達は「部屋に入る」でこの番号を入れるか、下のQRをカメラで読みます。</p><div class="qr">${qrSvg(location.href.split('#')[0] + '#r=' + App.code)}</div><button class="line" id="rcp">リンクをコピー</button>` : '<p class="muted">部屋を用意しています…<br>進まないときは、ネットにつながっているか確かめてください。</p>'; if ($('rcp')) $('rcp').onclick = async () => { try { await navigator.clipboard.writeText(location.href.split('#')[0] + '#r=' + App.code); $('rcp').textContent = 'コピーしました'; } catch { $('rcp').textContent = 'コピーできませんでした'; } }; }
   $('rules').innerHTML = RULES.map(([k, n, o]) => `<div class="opt"><span>${n}</span><div class="seg">${opt(o, d.rule).map(([v, l], j) => `<button data-r="${k}" data-j="${j}" aria-pressed="${d.rule[k] === v}" ${host && !room.resume ? '' : 'disabled'}>${l}</button>`).join('')}</div></div>`).join('');
   $('start').hidden = !host; $('start').textContent = host && room.resume ? '続きから再開する' : '対局を始める';
   const three = d.rule.n === 3, a = three ? '35,000' : '25,000', g = three ? '40,000' : '30,000';
@@ -878,10 +878,9 @@ function home() { show('home'); const s = LS.get('save', null); $('bResume').hid
 const saveName = () => LS.set('name', $('name').value.trim());
 $('name').value = LS.get('name', ''); $('name').onchange = saveName;
 $('bSolo').onclick = () => { saveName(); room = newRoom(true); if (!$('name').value.trim()) room.slots[0].name = 'あなた'; sync(); };
-$('bHost').onclick = () => { saveName(); if (!canP2P) return noP2P(); if (netApp) { sheet('<h2>つなぎ方を選ぶ</h2><button class="pri" data-x="hnet">ネット経由(番号で参加)</button><p class="muted">機内Wi-Fiや、離れた場所の友達とも打てます。</p><button class="line" data-x="hqr">QRで直接つなぐ</button><p class="muted">圏外でも、全員が同じWi-Fiにいれば打てます。</p>', 'how'); return; } hostNow(); };
+$('bHost').onclick = () => { saveName(); if (!canP2P) return noP2P(); if (netApp && !LOCAL) { sheet('<h2>つなぎ方を選ぶ</h2><button class="pri" data-x="hnet">ネット経由(番号で参加)</button><p class="muted">機内Wi-Fiや、離れた場所の友達とも打てます。</p><button class="line" data-x="hqr">QRで直接つなぐ</button><p class="muted">圏外でも、全員が同じWi-Fiにいれば打てます。</p>', 'how'); return; } hostNow(LOCAL); };
 const hostNow = net => { if (netApp) App = net ? netApp : null; room = newRoom(false); if (App) App.host(); sync(); };
 $('bResume').onclick = () => { const s = LS.get('save', null); if (!s) return; if (!s.solo && !canP2P) return noP2P(); if (netApp) App = s.net ? netApp : null; room = newRoom(s.solo, s); if (App && !s.solo) App.host(true); sync(); };
-if (!NAT && LS.get('relay', '')) $('bJoin').textContent = '部屋に入る';
 $('bJoin').onclick = () => { saveName(); if (!canP2P) return noP2P(); if (netApp) App = netApp; if (App) App.browse(); else joinScan(); };
 function noP2P() { sheet(`<h2>この画面では友達とつなげません</h2><p>${inClaude ? 'Claudeの中では、スマホ同士の直接通信とカメラが使えません。友達と打つには、このアプリのファイルをWebに置いて、SafariやChromeで開いてください。ここではCPUと打てます。' : 'このブラウザは端末同士の直接通信(WebRTC)に対応していません。SafariかChromeで開いてください。'}</p><button class="pri" data-x="close">閉じる</button>`); }
 
@@ -908,7 +907,8 @@ const mkApp = (post, net) => {
     else if (m.t === 'peer') { const l = links[m.id]; delete links[m.id]; if (l) { l.readyState = 'closed'; if (l.onclose) l.onclose(); } else if (going === m.id) { going = ''; if (want) setTimeout(() => want && window.__mj({ t: 'rooms', list: rooms }), 1500); else { list(); msg('入れませんでした。もう一度「入る」を押してください。'); } } }
     else if (m.t === 'sync') { if (role === 'host') sync(); }
     else if (m.t === 'code') { code = m.code; if (room && !room.g) drawLobby(); }
-    else if (m.t === 'noroom') { if (role === 'browse' && !$('ov').classList.contains('on')) { want = ''; msg(m.full ? 'その部屋は満員です。' : 'その番号の部屋はありません。番号を確かめてください。'); } }
+    else if (m.t === 'taken') { room = null; role = ''; home(); sheet('<h2>もう部屋があります</h2><p>ほかの人が親機になっています。「部屋に入る」を押してください。</p><button class="pri" data-x="close">閉じる</button>'); }
+    else if (m.t === 'noroom') { if (LOCAL) { if (role === 'browse' && !$('ov').classList.contains('on')) msg(m.full ? '満員です。' : '親機の人が「友達と打つ」を押すのを待っています…'); } else if (role === 'browse' && !$('ov').classList.contains('on')) { want = ''; msg(m.full ? 'その部屋は満員です。' : 'その番号の部屋はありません。番号を確かめてください。'); } }
     else if (m.t === 'data') { const l = links[m.id]; if (l && l.onmessage) l.onmessage({ data: m.d }); }
     else if (m.t === 'err') msg('近くのiPhoneを探せません。「設定」→「雀卓」で「ローカルネットワーク」をオンにし、Wi-Fiもオンにしてください。');
   };
@@ -918,7 +918,7 @@ const mkApp = (post, net) => {
     net, get code() { return code; },
     enter(c) { role = 'browse'; show('link'); enter(c); },
     host(resume) { role = 'host'; code = ''; post({ t: 'host', name: myName(), uid, resume }); },
-    browse() { role = 'browse'; want = going = ''; rooms = []; show('link'); msg(''); $('lkT').textContent = net ? '部屋に入る' : '近くの部屋'; if (net) {
+    browse() { role = 'browse'; want = going = ''; rooms = []; show('link'); msg(''); $('lkT').textContent = net ? '部屋に入る' : '近くの部屋'; if (LOCAL) { $('lkBody').innerHTML = '<p class="muted">部屋ができると、自動で入ります。</p>'; enter(ONE); } else if (net) {
       $('lkBody').innerHTML = `<p class="step"><b>親機の画面に出ている6桁の番号</b></p><input type="text" id="rc" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="000000" style="font-size:32px;text-align:center;letter-spacing:.2em;margin:10px 0"><button class="pri" id="rgo" style="width:100%">入る</button><button class="line" id="rqr" style="width:100%;margin-top:26px">ネットを使わず、QRで直接つなぐ</button>`;
       $('rgo').onclick = () => { const c = $('rc').value.replace(/[０-９]/g, d => String.fromCharCode(d.charCodeAt(0) - 0xfee0)).replace(/\D/g, ''); if (c.length !== 6) return msg('6桁の番号を入れてください。'); enter(c); };
       $('rqr').onclick = () => { App = null; joinScan(); };
@@ -928,7 +928,7 @@ const mkApp = (post, net) => {
   };
 };
 /* ===== ネット経由: 中継サーバーを通す(直接通信を止めているWi-Fiでも使える) ===== */
-const RELAY = LS.get('relay', '');
+const RELAY = LOCAL ? location.origin : LS.get('relay', ''), ONE = '100000'; // ONE: ノートPC版は部屋が1つだけ
 const mkRelay = emit => {
   let ws = null, role = '', code = '', key = '', gid = '', n = 0, timer = 0, joined = false; const known = new Set(), off = {};
   const rid = k => Array.from({ length: k }, () => MJ.rnd(36).toString(36)).join(''), num = () => String(MJ.rnd(900000) + 100000);
@@ -949,6 +949,7 @@ const mkRelay = emit => {
     };
     w.onclose = e => {
       clearTimeout(slow); if (ws !== w) return; ws = null;
+      if (e.code === 4009 && LOCAL) { role = ''; emit({ t: 'taken' }); return; }
       if (e.code === 4009) { code = num(); key = rid(24); open(); return; }
       if (e.code === 4002 || e.code === 4001) return;
       if (e.code === 4004 || e.code === 4003) { emit({ t: 'noroom', full: e.code === 4003 }); if (role === 'guest') timer = setTimeout(open, 4000); return; }
@@ -958,7 +959,7 @@ const mkRelay = emit => {
   addEventListener('online', () => { if (role && !ws) { n = 0; open(); } });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && role && !ws) { n = 0; open(); } });
   return m => {
-    if (m.t === 'host') { halt(); role = 'host'; known.clear(); const o = m.resume && LS.get('host', null); code = o ? o.code : num(); key = o ? o.key : rid(24); n = 0; open(); }
+    if (m.t === 'host') { halt(); role = 'host'; known.clear(); const o = m.resume && LS.get('host', null); code = LOCAL ? ONE : o ? o.code : num(); key = o ? o.key : rid(24); n = 0; open(); }
     else if (m.t === 'browse') { halt(); role = 'guest'; code = m.code; gid = rid(20); joined = false; n = 0; open(); }
     else if (m.t === 'join') { joined = true; emit({ t: 'peer', id: 'H', on: true }); }
     else if (m.t === 'send') raw(role === 'host' ? { to: m.to, d: m.d } : { d: m.d });
@@ -968,6 +969,7 @@ const mkRelay = emit => {
 };
 let App = NAT ? mkApp(m => NAT.postMessage(m), false) : null;
 const netApp = !NAT && RELAY && !inClaude ? mkApp(mkRelay(m => setTimeout(() => window.__mj(m), 0)), true) : null;
+if (netApp) $('bJoin').textContent = '部屋に入る';
 
 /* ===== QRで接続 ===== */
 let cam = null, scanT = 0, jsqr = null, flow = 0;
@@ -1182,7 +1184,7 @@ addEventListener('beforeunload', e => { if (room && room.g && !room.solo && room
 
 /* ---- 圏外でも開けるように端末へ保存 ---- */
 (async () => {
-  const o = $('off'); if (App) { o.textContent = 'アプリ版。Wi-Fiをオンにしておけば、圏外でも近くのiPhoneと打てます'; o.className = 'muted ok'; return; } if (inClaude) { o.textContent = 'ここではCPU戦だけ遊べます'; return; }
+  const o = $('off'); if (LOCAL) { o.textContent = 'ノートPCにつながっています。ネットは要りません'; o.className = 'muted ok'; return; } if (App) { o.textContent = 'アプリ版。Wi-Fiをオンにしておけば、圏外でも近くのiPhoneと打てます'; o.className = 'muted ok'; return; } if (inClaude) { o.textContent = 'ここではCPU戦だけ遊べます'; return; }
   if (!('serviceWorker' in navigator)) { o.textContent = '圏外で使うには、https のページをSafariかChromeで開いてください'; return; }
   try { await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready; const ok = await caches.match('https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js'); o.textContent = ok || window.BarcodeDetector ? 'この端末に保存済み。圏外でも開けます' : '本体は保存済み。電波のある所でもう一度開くと、QR読み取りも保存します'; o.className = 'muted ok'; } catch { o.textContent = 'まだ圏外では開けません。電波のある所で開き直してください'; }
 })();
