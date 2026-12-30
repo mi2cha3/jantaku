@@ -1265,12 +1265,12 @@ function draw() {
     const r = place(s), p = v.p[s], rows = [[], [], []];
     p.pond.forEach((d, i) => { const now = i === p.pond.length - 1 && v.last.seat === s && (v.last.t === 'discard' || v.last.t === 'riichi'); const c = [d.giri ? 'giri' : '', d.called ? 'gone' : '', T(d.id) === hot || now && v.opts && v.opts.type === 'claim' ? 'hl' : '', now && evShown !== v.last.n ? 'new' : ''].join(' '); rows[Math.min(2, i / 6 | 0)].push(d.riichi ? `<span class="sw">${tile(d.id, c)}</span>` : tile(d.id, c)); });
     const wind = (s - v.dealer + v.p.length) % v.p.length, now = v.turn === s && v.phase !== 'result' && v.phase !== 'end' && v.phase !== 'over';
-    h += `<div class="sd s${r} ${r ? '' : 'me'} ${r === 2 ? 'up' : ''}" style="transform:rotate(${-90 * r}deg)"><div class="pond">${rows.map(x => `<div>${x.join('')}</div>`).join('')}</div><div class="wall">${r ? p.hand ? p.hand.map(i => i === p.dr ? `<span class="g">${tile(i)}</span>` : tile(i)).join('') : back.repeat(p.n - (p.d ? 1 : 0)) + (p.d ? `<span class="g">${back}</span>` : '') : ''}${p.melds.map(m => meldHtml(m, s)).join('')}</div></div>`;
+    h += `<div class="sd s${r} ${r ? '' : 'me'} ${r === 2 ? 'up' : ''}" style="transform:rotate(${-90 * r}deg)"><div class="pond">${rows.map(x => `<div>${x.join('')}</div>`).join('')}</div><div class="wall">${r ? p.hand ? p.hand.map(i => i === p.dr ? `<span class="g">${tile(i)}</span>` : tile(i)).join('') : back.repeat(p.n - (p.d ? 1 : 0)) + (p.d ? `<span class="g">${back}</span>` : '') : ''}${p.melds.map(m => meldHtml(m, s)).reverse().join('')}</div></div>`;
     h += `<div class="nm n${r}">${esc(S[s].name)}<small>${S[s].kind === 'guest' && !S[s].on ? (S[s].w ? '待っています' : '代打ち中') : S[s].kind === 'cpu' && !p.nuki ? 'CPU' : ''}</small>${p.nuki ? `<em class="nk">北×${p.nuki}</em>` : ''}</div>`;
     N += `<div class="pl p${r} ${now ? 'now' : ''}"><i style="background:${['#a8432f', '#2f6f9f', '#7a5a9e', '#2f7d55'][s]}">${esc([...S[s].name][0] || '友')}</i><span>${esc(S[s].name)}</span>${S[s].kind === 'guest' && !S[s].on ? `<span>${S[s].w ? '待っています' : '代打ち中'}</span>` : ''}${p.nuki ? `<em class="nk">北×${p.nuki}</em>` : ''}</div>`;
     p._sc = `<div class="sd ${r === 2 ? 'up' : ''}" style="transform:rotate(${-90 * r}deg)">${p.riichi ? '<div class="bou"></div>' : ''}<div class="sc ${wind ? '' : 'dl'} ${now ? 'now' : ''}"><b>${WIND[wind]}</b>${v.score[s]}</div></div>`;
   }
-  $('names').innerHTML = N; $('mym').innerHTML = v.p[st].melds.map(m => meldHtml(m, st)).join('');
+  $('names').innerHTML = N; $('mym').innerHTML = v.p[st].melds.map(m => meldHtml(m, st)).reverse().join('');
   h += `<div class="mid"><h3>${WIND[v.wind]}${v.kyoku + 1}局</h3><p>余 ${v.left}${document.body.classList.contains('land') ? '' : `<br>${v.honba}本場 供託${v.sticks}`}</p></div>` + v.p.map(p => p._sc).join('') + '<i id="tm"></i>';
   const says = [...$('tbl').querySelectorAll('.say')]; $('tbl').innerHTML = h; $('tbl').append(...says); evShown = v.last.n;
   const tm = $('tm'); if (v.tl) { tm.style.width = Math.min(100, v.tl / (v.base + v.bank) * 100) + '%'; requestAnimationFrame(() => requestAnimationFrame(() => { tm.style.transition = `width ${v.tl}ms linear`; tm.style.width = '0'; })); }
@@ -1323,7 +1323,7 @@ $('hand').onclick = e => {
 let sheetKey = '';
 function sheet(h, key = '') { sheetKey = key; $('sheet').innerHTML = h; $('ov').classList.add('on'); $('sheet').scrollTop = 0; }
 const sg = n => n > 0 ? '+' + n.toLocaleString() : n < 0 ? '−' + (-n).toLocaleString() : '0', cls = n => n > 0 ? 'plus' : n < 0 ? 'minus' : '';
-const handHtml = (hand, melds, seat, win) => `<div class="rh">${hand.map(i => tile(i)).join('')}${win !== undefined ? `<span class="wn">${tile(win)}</span>` : ''}${melds.map(m => meldHtml(m, seat)).join('')}</div>`;
+const handHtml = (hand, melds, seat, win) => `<div class="rh">${hand.map(i => tile(i)).join('')}${win !== undefined ? `<span class="wn">${tile(win)}</span>` : ''}${melds.map(m => meldHtml(m, seat)).reverse().join('')}</div>`;
 function drawEnd() {
   const v = V; if (!$('game').classList.contains('on') || sheetKey === 'menu' && $('ov').classList.contains('on')) return;
   if (v.phase === 'over') {
