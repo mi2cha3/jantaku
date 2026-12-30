@@ -1,34 +1,40 @@
-import MultipeerConnectivity
+import AVFoundation
+import Network
 import UIKit
+import UserNotifications
 import WebKit
 
-/// ゲーム画面(JavaScript)と、iPhone同士の直接通信(Multipeer Connectivity)をつなぐ。
-/// 親機は参加者ごとに別のセッションを持ち、参加者は親機とだけ通信する。
+/// ゲーム画面(JavaScript)と、iPhone同士の直接通信(Network.framework のピアツーピア)をつなぐ。
+/// Multipeer Connectivity はアプリが裏に回ると必ず切断するため、自前の接続を使い、
+/// 部屋にいる間だけ無音の再生でアプリを動かし続ける。
 final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     private enum Role { case none, host, guest }
     private final class Link {
         let id: String
-        let session: MCSession
-        var peer: MCPeerID
+        let conn: NWConnection
         var open = false
-        init(id: String, session: MCSession, peer: MCPeerID) { self.id = id; self.session = session; self.peer = peer }
+        init(id: String, conn: NWConnection) { self.id = id; self.conn = conn }
     }
-    private struct Room { let id: String; let peer: MCPeerID; let name: String; let uid: String }
+    private struct Room { let id: String; let endpoint: NWEndpoint; let name: String; let uid: String }
 
     weak var web: WKWebView?
     let chat = ChatMesh()
-    private let service = "jantaku-mj"
+    private let service = "_jantaku-p2p._tcp"
+    private let maxFrame = 1 << 20
     private var role = Role.none
-    private var me = MCPeerID(displayName: "player")
     private var name = "", uid = ""
-    private var advertiser: MCNearbyServiceAdvertiser?
-    private var browser: MCNearbyServiceBrowser?
+    private var listener: NWListener?
+    private var browser: NWBrowser?
     private var rooms: [Room] = []
     private var links: [String: Link] = [:]
+    private let awake = StayAwake()
+    private var ticker: Timer?
+    private var lastTick = Date()
 
     override init() {
         super.init()
-        NotificationCenter.default.addObserver(self, selector: #selector(resumed), name: UIApplication.didBecomeActiveNotification, object: nil)
+        let c = NotificationCenter.default
+        c.addObserver(self, selector: #selector(resumed), name: UIApplication.didBecomeActiveNotification, object: nil)
     }
 
     // MARK: 画面からの指示
@@ -40,7 +46,6 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             stop()
             name = m["name"] as? String ?? ""
             uid = m["uid"] as? String ?? ""
-            me = MCPeerID(displayName: Self.short(name))
             role = type == "host" ? .host : .guest
             start()
         case "join":
@@ -49,6 +54,8 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             if let id = m["to"] as? String, let text = m["d"] as? String { send(text, to: id) }
         case "drop":
             if let id = m["id"] as? String { close(id) }
+        case "turn":
+            if let text = m["m"] as? String { notify(text) }
         case "stop":
             stop()
         default:
@@ -57,26 +64,24 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     }
 
     private func start() {
-        switch role {
-        case .host:
-            let a = MCNearbyServiceAdvertiser(peer: me, discoveryInfo: ["name": name, "uid": uid], serviceType: service)
-            a.delegate = self
-            a.startAdvertisingPeer()
-            advertiser = a
-        case .guest:
-            rooms = []
-            let b = MCNearbyServiceBrowser(peer: me, serviceType: service)
-            b.delegate = self
-            b.startBrowsingForPeers()
-            browser = b
-        case .none:
-            break
+        awake.start()
+        askNotification()
+        lastTick = Date()
+        ticker?.invalidate()
+        // 裏にいる間もゲーム画面の時計を進める
+        ticker = Timer.scheduledTimer(withTimeInterval: 0.7, repeats: true) { [weak self] _ in
+            guard let self = self else { return }
+            self.lastTick = Date()
+            if UIApplication.shared.applicationState == .background {
+                self.web?.evaluateJavaScript("window.__bg = Date.now(); 1", completionHandler: nil)
+            }
         }
+        if role == .host { listen() } else if role == .guest { browse() }
     }
 
     private func stopSearching() {
-        advertiser?.stopAdvertisingPeer(); advertiser?.delegate = nil; advertiser = nil
-        browser?.stopBrowsingForPeers(); browser?.delegate = nil; browser = nil
+        listener?.stateUpdateHandler = nil; listener?.newConnectionHandler = nil; listener?.cancel(); listener = nil
+        browser?.stateUpdateHandler = nil; browser?.browseResultsChangedHandler = nil; browser?.cancel(); browser = nil
     }
 
     private func stop() {
@@ -84,59 +89,179 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         for id in Array(links.keys) { close(id) }
         rooms = []
         role = .none
+        ticker?.invalidate(); ticker = nil
+        awake.stop()
+        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+    }
+
+    /// 裏で止められていた場合は、募集や検索をやり直す
+    @objc private func resumed() {
+        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        guard role != .none else { return }
+        awake.start()
+        if Date().timeIntervalSince(lastTick) > 4 {
+            if role == .host { listen() } else if !links.values.contains(where: { $0.open }) { browse() }
+        }
+        lastTick = Date()
+    }
+
+    // MARK: 接続
+
+    private static func parameters() -> NWParameters {
+        let tcp = NWProtocolTCP.Options()
+        tcp.noDelay = true
+        tcp.connectionTimeout = 15
+        tcp.enableKeepalive = true
+        tcp.keepaliveIdle = 10
+        tcp.keepaliveInterval = 5
+        tcp.keepaliveCount = 6
+        let p = NWParameters(tls: nil, tcp: tcp)
+        p.includePeerToPeer = true
+        return p
+    }
+
+    private func listen() {
+        stopSearching()
+        guard let l = try? NWListener(using: Self.parameters()) else { emit(["t": "err"]); return }
+        // 後ろの数字が大きいほど新しい募集。開き直したとき、参加者側は新しいほうを選ぶ
+        let stamp = String(Int(Date().timeIntervalSince1970))
+        l.service = NWListener.Service(name: "\(uid)-\(stamp)", type: service, domain: nil, txtRecord: NWTXTRecord(["name": name, "uid": uid]))
+        l.newConnectionHandler = { [weak self] conn in
+            guard let self = self, self.role == .host, self.links.count < 12 else { conn.cancel(); return }
+            self.open(Link(id: UUID().uuidString, conn: conn))
+        }
+        l.stateUpdateHandler = { [weak self, weak l] state in
+            guard let self = self, let l = l, l === self.listener else { return }
+            if case .failed = state {
+                self.listener = nil
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { if self.role == .host && self.listener == nil { self.listen() } }
+            } else if case .waiting = state {
+                self.emit(["t": "err"])
+            }
+        }
+        listener = l
+        l.start(queue: .main)
+    }
+
+    private func browse() {
+        stopSearching()
+        let b = NWBrowser(for: .bonjourWithTXTRecord(type: service, domain: nil), using: Self.parameters())
+        b.browseResultsChangedHandler = { [weak self, weak b] results, _ in
+            guard let self = self, let b = b, b === self.browser else { return }
+            var newest: [String: Room] = [:]
+            for r in results {
+                guard case let .service(serviceName, _, _, _) = r.endpoint, case let .bonjour(txt) = r.metadata else { continue }
+                let uid = txt["uid"] ?? serviceName
+                if let old = newest[uid], old.id > serviceName { continue }
+                newest[uid] = Room(id: serviceName, endpoint: r.endpoint, name: txt["name"] ?? "友達", uid: uid)
+            }
+            self.rooms = newest.values.sorted { $0.name < $1.name }
+            self.emit(["t": "rooms", "list": self.rooms.map { ["id": $0.id, "name": $0.name, "uid": $0.uid] }])
+        }
+        b.stateUpdateHandler = { [weak self, weak b] state in
+            guard let self = self, let b = b, b === self.browser else { return }
+            if case .failed = state {
+                self.browser = nil
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { if self.role == .guest && self.browser == nil && self.links.isEmpty { self.browse() } }
+            } else if case .waiting = state {
+                self.emit(["t": "err"])
+            }
+        }
+        browser = b
+        b.start(queue: .main)
+    }
+
+    private func join(_ id: String) {
+        guard let room = rooms.first(where: { $0.id == id }) else { emit(["t": "peer", "id": id, "on": false]); return }
+        close(id)
+        let link = Link(id: id, conn: NWConnection(to: room.endpoint, using: Self.parameters()))
+        open(link)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self, weak link] in
+            if let self = self, let link = link, !link.open { self.lost(link) }
+        }
+    }
+
+    private func open(_ link: Link) {
+        links[link.id] = link
+        link.conn.stateUpdateHandler = { [weak self, weak link] state in
+            guard let self = self, let link = link, self.links[link.id] === link else { return }
+            switch state {
+            case .ready:
+                guard !link.open else { return }
+                link.open = true
+                if self.role == .guest { self.browser?.cancel(); self.browser = nil }
+                self.emit(["t": "peer", "id": link.id, "on": true])
+                self.receive(link)
+            case .failed, .cancelled:
+                self.lost(link)
+            default:
+                break
+            }
+        }
+        link.conn.start(queue: .main)
     }
 
     private func close(_ id: String) {
         guard let link = links.removeValue(forKey: id) else { return }
-        link.session.delegate = nil
-        link.session.disconnect()
+        link.conn.stateUpdateHandler = nil
+        // 直前に送った「閉じます」が届くよう、少し待ってから切る
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { link.conn.cancel() }
     }
 
-    private func join(_ id: String) {
-        guard let browser = browser, let room = rooms.first(where: { $0.id == id }) else {
-            emit(["t": "peer", "id": id, "on": false]); return
-        }
-        close(id)
-        let link = makeLink(id: id, peer: room.peer)
-        browser.invitePeer(room.peer, to: link.session, withContext: nil, timeout: 20)
+    private func lost(_ link: Link) {
+        guard links[link.id] === link else { return }
+        close(link.id)
+        emit(["t": "peer", "id": link.id, "on": false])
     }
 
-    private func makeLink(id: String, peer: MCPeerID) -> Link {
-        let session = MCSession(peer: me, securityIdentity: nil, encryptionPreference: .required)
-        session.delegate = self
-        let link = Link(id: id, session: session, peer: peer)
-        links[id] = link
-        return link
-    }
+    // 1通ごとに、先頭の4バイトで長さを伝える
 
     private func send(_ text: String, to id: String) {
         guard let link = links[id], link.open else { return }
-        try? link.session.send(Data(text.utf8), toPeers: [link.peer], with: .reliable)
+        let body = Data(text.utf8)
+        var size = UInt32(body.count).bigEndian
+        var frame = Data(bytes: &size, count: 4)
+        frame.append(body)
+        link.conn.send(content: frame, completion: .contentProcessed { [weak self, weak link] error in
+            if error != nil, let self = self, let link = link { self.lost(link) }
+        })
     }
 
-    /// ほかのアプリから戻ったとき、募集や検索が止まっていれば始め直す
-    @objc private func resumed() {
-        guard role != .none, !(role == .guest && links.values.contains { $0.open }) else { return }
-        stopSearching()
-        start()
+    private func receive(_ link: Link) {
+        link.conn.receive(minimumIncompleteLength: 4, maximumLength: 4) { [weak self, weak link] head, _, _, error in
+            guard let self = self, let link = link, self.links[link.id] === link else { return }
+            guard error == nil, let head = head, head.count == 4 else { self.lost(link); return }
+            let size = head.reduce(0) { $0 << 8 | Int($1) }
+            guard size > 0, size <= self.maxFrame else { self.lost(link); return }
+            link.conn.receive(minimumIncompleteLength: size, maximumLength: size) { [weak self, weak link] body, _, _, error in
+                guard let self = self, let link = link, self.links[link.id] === link else { return }
+                guard error == nil, let body = body, body.count == size, let text = String(data: body, encoding: .utf8) else { self.lost(link); return }
+                self.emit(["t": "data", "id": link.id, "d": text])
+                self.receive(link)
+            }
+        }
     }
 
-    // MARK: 画面への通知
+    // MARK: 通知
+
+    private func askNotification() {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+    }
+
+    private func notify(_ text: String) {
+        guard UIApplication.shared.applicationState != .active else { return }
+        let c = UNMutableNotificationContent()
+        c.title = "雀卓"
+        c.body = text
+        c.sound = .default
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "turn", content: c, trigger: nil))
+    }
+
+    // MARK: 画面への知らせ
 
     private func emit(_ m: [String: Any]) {
         guard let data = try? JSONSerialization.data(withJSONObject: m), let json = String(data: data, encoding: .utf8) else { return }
         web?.evaluateJavaScript("window.__mj && window.__mj(\(json))", completionHandler: nil)
-    }
-
-    private func emitRooms() {
-        emit(["t": "rooms", "list": rooms.map { ["id": $0.id, "name": $0.name, "uid": $0.uid] }])
-    }
-
-    /// MCPeerIDの名前は1〜63バイト
-    private static func short(_ s: String) -> String {
-        var t = s.isEmpty ? "player" : s
-        while t.utf8.count > 60 { t.removeLast() }
-        return t
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
@@ -145,80 +270,57 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     }
 }
 
-// MARK: 親機: 参加の受付
+/// 無音を流し続けて、裏に回ってもアプリが止められないようにする。ほかのアプリの音楽は止めない。
+final class StayAwake: NSObject {
+    private var player: AVAudioPlayer?
+    private var wanted = false
 
-extension Bridge: MCNearbyServiceAdvertiserDelegate {
-    func advertiser(_ advertiser: MCNearbyServiceAdvertiser, didReceiveInvitationFromPeer peerID: MCPeerID, withContext context: Data?, invitationHandler: @escaping (Bool, MCSession?) -> Void) {
-        DispatchQueue.main.async {
-            guard self.role == .host, self.links.count < 8 else { invitationHandler(false, nil); return }
-            let link = self.makeLink(id: UUID().uuidString, peer: peerID)
-            invitationHandler(true, link.session)
+    override init() {
+        super.init()
+        let c = NotificationCenter.default
+        c.addObserver(self, selector: #selector(interrupted), name: AVAudioSession.interruptionNotification, object: nil)
+        c.addObserver(self, selector: #selector(restart), name: AVAudioSession.mediaServicesWereResetNotification, object: nil)
+    }
+
+    func start() {
+        wanted = true
+        if player?.isPlaying == true { return }
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+        try? session.setActive(true)
+        if player == nil {
+            player = try? AVAudioPlayer(data: Self.silence())
+            player?.numberOfLoops = -1
         }
+        player?.play()
     }
 
-    func advertiser(_ advertiser: MCNearbyServiceAdvertiser, didNotStartAdvertisingPeer error: Error) {
-        DispatchQueue.main.async { self.emit(["t": "err"]) }
-    }
-}
-
-// MARK: 参加者: 部屋を探す
-
-extension Bridge: MCNearbyServiceBrowserDelegate {
-    func browser(_ browser: MCNearbyServiceBrowser, foundPeer peerID: MCPeerID, withDiscoveryInfo info: [String: String]?) {
-        DispatchQueue.main.async {
-            guard browser === self.browser else { return }
-            let uid = info?["uid"] ?? ""
-            // 親機が開き直したときは古い部屋を消す
-            self.rooms.removeAll { $0.peer == peerID || (!uid.isEmpty && $0.uid == uid) }
-            self.rooms.append(Room(id: UUID().uuidString, peer: peerID, name: info?["name"] ?? peerID.displayName, uid: uid))
-            self.emitRooms()
-        }
+    func stop() {
+        wanted = false
+        player?.stop()
+        player = nil
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
-    func browser(_ browser: MCNearbyServiceBrowser, lostPeer peerID: MCPeerID) {
-        DispatchQueue.main.async {
-            guard browser === self.browser else { return }
-            self.rooms.removeAll { $0.peer == peerID }
-            self.emitRooms()
-        }
+    @objc private func interrupted(_ n: Notification) {
+        guard wanted, let raw = n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt, AVAudioSession.InterruptionType(rawValue: raw) == .ended else { return }
+        DispatchQueue.main.async { if self.wanted { self.start() } }
     }
 
-    func browser(_ browser: MCNearbyServiceBrowser, didNotStartBrowsingForPeers error: Error) {
-        DispatchQueue.main.async { self.emit(["t": "err"]) }
-    }
-}
-
-// MARK: 通信
-
-extension Bridge: MCSessionDelegate {
-    func session(_ session: MCSession, peer peerID: MCPeerID, didChange state: MCSessionState) {
-        DispatchQueue.main.async {
-            guard let link = self.links.values.first(where: { $0.session === session }) else { return }
-            switch state {
-            case .connected:
-                guard !link.open else { return }
-                link.peer = peerID
-                link.open = true
-                if self.role == .guest { self.browser?.stopBrowsingForPeers() }
-                self.emit(["t": "peer", "id": link.id, "on": true])
-            case .notConnected:
-                self.close(link.id)
-                self.emit(["t": "peer", "id": link.id, "on": false])
-            default:
-                break
-            }
-        }
+    @objc private func restart() {
+        DispatchQueue.main.async { self.player = nil; if self.wanted { self.start() } }
     }
 
-    func session(_ session: MCSession, didReceive data: Data, fromPeer peerID: MCPeerID) {
-        guard let text = String(data: data, encoding: .utf8) else { return }
-        DispatchQueue.main.async {
-            guard let link = self.links.values.first(where: { $0.session === session }) else { return }
-            self.emit(["t": "data", "id": link.id, "d": text])
-        }
+    /// 1秒ぶんの無音のWAV(8kHz・16bit・モノラル)
+    private static func silence() -> Data {
+        let rate: UInt32 = 8000, bytes: UInt32 = rate * 2
+        var d = Data()
+        func put(_ v: UInt32) { var x = v.littleEndian; d.append(Data(bytes: &x, count: 4)) }
+        func put16(_ v: UInt16) { var x = v.littleEndian; d.append(Data(bytes: &x, count: 2)) }
+        d.append(contentsOf: Array("RIFF".utf8)); put(36 + bytes); d.append(contentsOf: Array("WAVEfmt ".utf8)); put(16)
+        put16(1); put16(1); put(rate); put(rate * 2); put16(2); put16(16)
+        d.append(contentsOf: Array("data".utf8)); put(bytes)
+        d.append(Data(count: Int(bytes)))
+        return d
     }
-
-    func session(_ session: MCSession, didReceive stream: InputStream, withName streamName: String, fromPeer peerID: MCPeerID) {}
-    func session(_ session: MCSession, didStartReceivingResourceWithName resourceName: String, fromPeer peerID: MCPeerID, with progress: Progress) {}
-    func session(_ session: MCSession, didFinishReceivingResourceWithName resourceName: String, fromPeer peerID: MCPeerID, at localURL: URL?, withError error: Error?) {}
 }
