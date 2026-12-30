@@ -867,7 +867,7 @@ $('rules').onclick = e => { const b = e.target.closest('[data-r]'); if (!b || !r
   }
   room.rule[k] = v; sync(); };
 $('start').onclick = startGame;
-const quit = () => { if (room) room.slots.forEach(s => { send(s, { k: 'bye' }); const p = s.pc; if (p) setTimeout(() => p.close(), 300); }); if (me && me.pc) me.pc.close(); room = me = null; if (location.hash) history.replaceState(null, '', location.pathname); $('ov').classList.remove('on'); home(); };
+const quit = () => { if (room) room.slots.forEach(s => { if (s.off) { try { s.off.pc.close(); } catch { } } send(s, { k: 'bye' }); const p = s.pc; if (p) setTimeout(() => p.close(), 300); }); if (me && me.pc) me.pc.close(); room = me = null; if (location.hash) history.replaceState(null, '', location.pathname); $('ov').classList.remove('on'); home(); };
 $('lbBack').onclick = quit;
 function home() { show('home'); const s = LS.get('save', null); $('bResume').hidden = !s; }
 const saveName = () => LS.set('name', $('name').value.trim());
@@ -902,21 +902,22 @@ const copy = async s => { try { await navigator.clipboard.writeText(s); msg('コ
 let far = false, wasGame = false;
 const leaveLink = () => { flow++; stopCam(); if (pend) { try { pend.pc.close(); } catch { } pend = null; } };
 let pend = null;
-async function invite(slot) {
-  leaveLink(); const f = ++flow; show('link'); msg(''); $('lkT').textContent = slot.kind === 'guest' ? slot.name + 'を再接続' : '友達を招待'; $('lkBody').innerHTML = '<p class="muted">カメラの許可を確認しています…</p>';
+async function invite(slot, fresh) {
+  leaveLink(); if (fresh && slot.off) { try { slot.off.pc.close(); } catch { } slot.off = null; } const f = ++flow; show('link'); msg(''); $('lkT').textContent = slot.kind === 'guest' ? slot.name + 'を再接続' : '友達を招待'; $('lkBody').innerHTML = '<p class="muted">カメラの許可を確認しています…</p>';
   await openCam(); if (f !== flow) return;
-  const o = await Net.offer(far); if (f !== flow) { o.pc.close(); return; } pend = o;
+  const o = slot.off || await Net.offer(far); if (f !== flow) { if (o !== slot.off) o.pc.close(); return; } slot.off = o;
   const url = location.href.split('#')[0] + '#j=' + o.code;
-  $('lkBody').innerHTML = `<p class="step"><b>1. 友達にこのQRを読んでもらう</b></p><div class="qr">${qrSvg(url)}</div><p class="step"><b>2. 友達の画面に出たQRを、ここに写す</b></p><div class="cam"></div>${paste('友達から届いたコード', 'ptx')}<div class="opt"><span>離れた場所の友達とつなぐ<br><span class="muted">ネット接続が必要。普段はオフ</span></span><div class="seg"><button data-far="0" aria-pressed="${!far}">オフ</button><button data-far="1" aria-pressed="${far}">オン</button></div></div>`;
-  document.querySelectorAll('[data-far]').forEach(b => b.onclick = () => { far = b.dataset.far === '1'; invite(slot); });
-  let used = false;
+  $('lkBody').innerHTML = `<p class="step"><b>1. 友達にこのQRを読んでもらう</b></p><div class="qr">${qrSvg(url)}</div><p class="muted" style="text-align:center">このQRは自動では変わりません</p><p class="step"><b>2. 友達の画面に出たQRを、ここに写す</b></p><div class="cam"></div><button class="line" id="fresh" style="width:100%">つながらないとき: 新しいQRを出す</button>${paste('友達から届いたコード', 'ptx')}<div class="opt"><span>離れた場所の友達とつなぐ<br><span class="muted">ネット接続が必要。普段はオフ</span></span><div class="seg"><button data-far="0" aria-pressed="${!far}">オフ</button><button data-far="1" aria-pressed="${far}">オン</button></div></div>`;
+  document.querySelectorAll('[data-far]').forEach(b => b.onclick = () => { far = b.dataset.far === '1'; invite(slot, true); });
+  $('fresh').onclick = () => invite(slot, true);
+  let used = o.pc.signalingState === 'stable'; if (used) msg('このQRは使用済みです。「新しいQRを出す」を押してください。');
   const got = async p => {
     if (used) return; if (p.tag !== o.tag) { msg('前に出したQRへの返事です。今のQRを読み直してもらってください。'); return false; }
     used = true; msg('接続しています…');
     try { await o.pc.setRemoteDescription(p.sdp); } catch { used = false; msg('コードを読めませんでした。もう一度試してください。'); return false; }
-    setTimeout(() => { if (f === flow && o.dc.readyState !== 'open') { msg('つながりませんでした。同じWi-Fiかテザリングに入っているか確認して、新しいQRでやり直します。'); setTimeout(() => f === flow && invite(slot), 3500); } }, 15000);
+    setTimeout(() => { if (f === flow && o.dc.readyState !== 'open') { msg('まだつながりません。全員が同じWi-Fiかテザリングに入っているか確認し、「新しいQRを出す」からやり直してください。'); } }, 25000);
   };
-  o.dc.onopen = () => { pend = null; if (!room) { o.pc.close(); return; } const nw = slot.kind !== 'guest'; attach(slot, o.pc, o.dc); if (nw) slot.name = '友達'; if (f === flow) { flow++; stopCam(); beep(660, .15); show(room.g ? 'game' : 'lobby'); } sync(); };
+  o.dc.onopen = () => { slot.off = null; if (!room) { o.pc.close(); return; } const nw = slot.kind !== 'guest'; attach(slot, o.pc, o.dc); if (nw) slot.name = '友達'; if (f === flow) { flow++; stopCam(); beep(660, .15); show(room.g ? 'game' : 'lobby'); } sync(); };
   $('cp').onclick = () => copy(url); $('go').onclick = () => { const p = Net.parse($('ptx').value); if (p && p.kind === 'A') got(p); else msg('コードが正しくありません。'); }; scan('A', got);
 }
 async function joinScan() {
@@ -926,14 +927,14 @@ async function joinScan() {
   await openCam(); if (f === flow) scan('O', p => { joinWith(p); });
 }
 async function joinWith(p) {
-  leaveLink(); const f = ++flow; show('link'); msg(''); $('lkT').textContent = '部屋に入る'; $('lkBody').innerHTML = '<p class="muted">返事のQRを作っています…</p>';
-  let a; try { a = await Net.answer(p, /typ srflx/.test(p.sdp.sdp)); } catch { msg('このQRは使えません。親機に新しいQRを出してもらってください。'); return; }
+  const c0 = cam; cam = null; leaveLink(); cam = c0; const f = ++flow; show('link'); msg(''); $('lkT').textContent = '部屋に入る'; $('lkBody').innerHTML = '<p class="muted">返事のQRを作っています…</p>';
+  let a; try { a = await Net.answer(p, /typ srflx/.test(p.sdp.sdp)); if (f === flow) stopCam(); } catch { stopCam(); msg('このQRは使えません。親機に新しいQRを出してもらってください。'); return; }
   if (f !== flow) { a.pc.close(); return; } pend = a;
   const nm = $('name').value.trim();
-  $('lkBody').innerHTML = `${nm ? '' : '<label class="f" for="jn"><span>名前</span><input type="text" id="jn" maxlength="8" autocomplete="off" placeholder="8文字まで"></label>'}<p class="step"><b>このQRを親機のカメラに見せる</b></p><div class="qr">${qrSvg(a.code)}</div><p class="muted" style="text-align:center">つながると自動で切り替わります</p><button class="line" id="cp" style="width:100%">コードをコピーして文字で送る</button>`;
+  $('lkBody').innerHTML = `${nm ? '' : '<label class="f" for="jn"><span>名前</span><input type="text" id="jn" maxlength="8" autocomplete="off" placeholder="8文字まで"></label>'}<p class="step"><b>このQRを親機のカメラに見せる</b></p><div class="qr">${qrSvg(a.code)}</div><p class="muted" style="text-align:center">このQRは変わりません。つながると部屋の画面になります</p><button class="line" id="fresh" style="width:100%;margin-bottom:10px">つながらないとき: QRを作り直す</button><button class="line" id="cp" style="width:100%">コードをコピーして文字で送る</button>`;
   if ($('jn')) $('jn').onchange = () => { $('name').value = $('jn').value; saveName(); if (me && me.dc) me.dc.send(JSON.stringify({ k: 'hi', name: $('jn').value.trim() })); };
   $('cp').onclick = () => copy(a.code);
-  a.pc.onconnectionstatechange = () => { if (a.pc.connectionState === 'failed' && f === flow) joinWith(p); };
+  $('fresh').onclick = () => joinWith(p);
   const dc = await a.dc;
   const up = () => {
     pend = null; if (f !== flow) { a.pc.close(); return; } if ($('jn') && $('jn').value.trim()) { $('name').value = $('jn').value; saveName(); }
