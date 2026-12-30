@@ -396,7 +396,7 @@ function pay(base, seat, dealer, from) {
   return d;
 }
 
-const defaultRule = { len: 2, aka: true, kuitan: true, tobi: true, time: 0, dbl: true };
+const defaultRule = { len: 2, aka: true, kuitan: true, tobi: true, time: '5+20', dbl: true };
 function rnd(n) { const a = new Uint32Array(1), lim = 2 ** 32 - 2 ** 32 % n; do crypto.getRandomValues(a); while (a[0] >= lim); return a[0] % n; }
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
@@ -416,7 +416,7 @@ class Game {
   startHand() {
     this.start0 = this.score.slice(); this.sticks0 = this.sticks;
     this.wall = this.makeWall(); this.wi = 0; this.kans = 0; this.shown = 1; this.pendDora = 0;
-    this.dealer = this.kyoku; this.calls = false; this.result = null; this.forbid = []; this.claim = null; this.ready = null;
+    this.dealer = this.kyoku; this.calls = false; this.result = null; this.forbid = []; this.claim = null; this.ready = null; this.bank = null; this.due = null;
     this.p = [0, 1, 2, 3].map(() => ({ hand: [], melds: [], pond: [], riichi: 0, ippatsu: false, tempF: false, permF: false, drawn: null, pao: null, turns: 0 }));
     for (let r = 0; r < 13; r++) for (let i = 0; i < 4; i++) this.p[(this.dealer + i) % 4].hand.push(this.wall[this.wi++]);
     this.p.forEach(x => x.hand.sort((a, b) => a - b));
@@ -457,7 +457,7 @@ class Game {
             if (t !== T(q.drawn)) continue;
             c[t]--; const a = waits(c, q.melds).join(); c[t] = 0;
             const b = waits(c, [...q.melds, { k: 'ankan', t, tiles: [t * 4, t * 4 + 1, t * 4 + 2, t * 4 + 3] }]).join(); c[t] = 4;
-            if (a !== b) continue;
+            if (a !== b || !this.fixedTriplet(c, t, q.melds)) continue;
           }
           an.push(t);
         }
@@ -469,11 +469,25 @@ class Game {
     this.opts[s] = o; this.deadline(); this.onChange();
     if (q.riichi && !o.tsumo && !o.ankan) this.wait(650, () => this.act(s, { a: 'discard', id: q.drawn }));
   }
-  deadline() {
-    const t = this.rule.time; this.due = 0; if (!t) return;
-    this.due = Date.now() + t * 1000 + 500;
-    this.wait(t * 1000 + 500, () => { for (let s = 0; s < 4; s++) { const o = this.opts[s]; if (o) this.act(s, this.fallback(s)); } });
+  /* どの待ち・どの読み方でも t が暗刻になっているか(牌姿が変わる槓の禁止) */
+  fixedTriplet(c, t, melds) {
+    c[t]--; const ok = waits(c, melds).every(w => { c[w]++; const r = decomps(c).every(d => d.sets.some(s => s.k === 't' && s.t === t)); c[w]--; return r; }); c[t]++; return ok;
   }
+  deadline() {
+    const [base, bank] = String(this.rule.time).split('+').map(Number); this.due = [0, 0, 0, 0]; if (!base) return;
+    this.base = base * 1000; if (!this.bank) this.bank = [0, 0, 0, 0].fill((bank || 0) * 1000);
+    const now = Date.now(); this.due = this.opts.map((o, s) => o ? now + this.base + this.bank[s] + 500 : 0); this.arm();
+  }
+  arm() {
+    const live = [0, 1, 2, 3].filter(s => this.opts[s] && this.due[s]); if (!live.length) return;
+    this.wait(Math.max(20, Math.min(...live.map(s => this.due[s])) - Date.now()), () => {
+      const st = this.stamp, now = Date.now();
+      for (const s of live) if (this.opts[s] && now >= this.due[s] - 15) { this.act(s, this.fallback(s)); if (st !== this.stamp) return; }
+      this.arm();
+    });
+  }
+  /* 基本時間を超えた分だけ、その局の持ち時間から引く */
+  spend(s) { if (this.due && this.due[s]) { this.bank[s] = Math.max(0, Math.min(this.bank[s], this.due[s] - 500 - Date.now())); this.due[s] = 0; } }
   fallback(s) {
     const o = this.opts[s], q = this.p[s]; if (!o) return null;
     if (o.type === 'act') return { a: 'discard', id: o.discards.includes(q.drawn) ? q.drawn : o.discards[o.discards.length - 1] };
@@ -484,13 +498,14 @@ class Game {
     const o = this.opts[s], q = this.p[s]; if (!o || !x || typeof x !== 'object') return false;
     if (o.type === 'next') { if (x.a !== 'ok') return false; this.opts[s] = null; this.ready[s] = true; this.onChange(); if (this.ready.every(Boolean)) this.next(); return true; }
     if (o.type === 'act') {
+      const b0 = this.bank && this.bank.slice(), d0 = this.due && this.due[s]; this.spend(s);
       if (x.a === 'discard' && o.discards.includes(x.id)) this.discard(s, x.id, false);
       else if (x.a === 'riichi' && o.riichi && o.riichi.includes(x.id)) this.discard(s, x.id, true);
       else if (x.a === 'tsumo' && o.tsumo) this.win([s], q.drawn, -1);
       else if (x.a === 'ankan' && o.ankan && o.ankan.includes(x.t)) this.selfKan(s, x.t, true);
       else if (x.a === 'kakan' && o.kakan && o.kakan.includes(x.id)) this.selfKan(s, x.id, false);
       else if (x.a === 'kyushu' && o.kyushu) this.abort('九種九牌', [s]);
-      else return false;
+      else { this.bank = b0; if (d0) this.due[s] = d0; return false; }
       return true;
     }
     const cl = this.claim;
@@ -499,7 +514,7 @@ class Game {
     else if (x.a === 'kan' && o.kan) cl.res[s] = { a: 'kan', pr: 2 };
     else if ((x.a === 'pon' || x.a === 'chi') && o[x.a] && o[x.a][x.i]) cl.res[s] = { a: x.a, use: o[x.a][x.i], pr: x.a === 'pon' ? 2 : 1 };
     else return false;
-    this.opts[s] = null; this.settle(); return true;
+    this.spend(s); this.opts[s] = null; this.settle(); return true;
   }
   flip() { while (this.pendDora) { this.shown++; this.pendDora--; } }
   discard(s, id, riichi) {
@@ -617,9 +632,9 @@ class Game {
   finish(r, renchan, honba) {
     const before = this.score.slice(); this.score = this.score.map((v, i) => v + r.delta[i]); r.before = before; r.after = this.score.slice();
     this.result = r; this.phase = 'end'; this.opts = [null, null, null, null];
-    const top = this.order()[0], max = this.score[top], last = this.wind * 4 + this.kyoku >= this.rule.len * 4 - 1; let end = false;
+    const top = this.order()[0], max = this.score[top], last = this.wind * 4 + this.kyoku >= this.rule.len * 4 - 1, ext = this.wind >= this.rule.len; let end = false;
     if (this.rule.tobi && this.score.some(v => v < 0)) end = true;
-    if (last && max >= 30000 && (!renchan || top === this.dealer && r.type !== 'abort')) end = true;
+    if (last && max >= 30000 && (ext || !renchan || top === this.dealer && r.type !== 'abort')) end = true;
     let w = this.wind, k = this.kyoku; if (!renchan) { k++; if (k > 3) { k = 0; w++; } }
     if (w > this.rule.len) end = true;
     this.nx = { end, w, k, honba }; r.final = end; this.onChange();
@@ -630,7 +645,7 @@ class Game {
     this.stamp++; this.opts = [null, null, null, null]; const n = this.nx;
     if (n.end) {
       const o = this.order(); this.score[o[0]] += this.sticks * 1000; this.sticks = 0;
-      const uma = [20, 10, -10, -20], pt = o.map((s, i) => (this.score[s] - 30000) / 1000 + uma[i]); pt[0] = -(pt[1] + pt[2] + pt[3]);
+      const uma = [15, 5, -5, -15], pt = o.map((s, i) => (this.score[s] - 25000) / 1000 + uma[i]);
       this.over = o.map((s, i) => ({ seat: s, score: this.score[s], pt: Math.round(pt[i] * 10) / 10 })); this.phase = 'over'; this.onChange(); return;
     }
     this.wind = n.w; this.kyoku = n.k; this.honba = n.honba; this.startHand();
@@ -641,7 +656,7 @@ class Game {
     return {
       seat: v, rule: this.rule, score: this.score, wind: this.wind, kyoku: this.kyoku, honba: this.honba, sticks: this.sticks, dealer: this.dealer, left: this.left, dora: this.doraInd(),
       turn: this.turn, phase: this.phase, hand: q.hand, drawn: q.drawn, opts: this.opts[v], last: this.last, claimed: this.phase === 'claim' && !this.opts[v],
-      tl: this.due && this.opts[v] && this.opts[v].type !== 'next' ? Math.max(0, this.due - Date.now() - 500) : 0,
+      tl: this.due && this.due[v] && this.opts[v] && this.opts[v].type !== 'next' ? Math.max(1, this.due[v] - Date.now() - 500) : 0, bank: this.bank ? this.bank[v] : 0, base: this.base || 0,
       fur: q.tempF || q.permF, ready: this.ready, result: show ? this.result : null, over: this.over,
       p: this.p.map(x => ({ n: x.hand.length, d: x.drawn !== null, melds: x.melds, pond: x.pond, riichi: x.riichi }))
     };
@@ -792,7 +807,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && $(
 /* ===== 部屋(ホスト側) ===== */
 let room = null, me = null; // me: 参加者側の接続
 const CPU = ['ツバメ', 'コマチ', 'ゲンさん'], myName = () => { const n = $('name').value.trim().slice(0, 8) || 'ホスト'; return n; };
-const newRoom = (solo, resume) => ({ solo, rule: { ...MJ.defaultRule, ...LS.get('rule', {}), ...(resume ? resume.rule : {}) }, slots: resume ? resume.slots.map((s, i) => ({ name: s.name, kind: s.kind === 'guest' ? 'guest' : s.kind, on: s.kind !== 'guest' })) : [{ name: myName(), kind: 'me', on: true }, ...CPU.map(n => ({ name: n, kind: 'cpu', on: true }))], g: null, resume });
+const newRoom = (solo, resume) => ({ solo, rule: { ...MJ.defaultRule, ...LS.get('rule2', {}), ...(resume ? resume.rule : {}) }, slots: resume ? resume.slots.map((s, i) => ({ name: s.name, kind: s.kind === 'guest' ? 'guest' : s.kind, on: s.kind !== 'guest' })) : [{ name: myName(), kind: 'me', on: true }, ...CPU.map(n => ({ name: n, kind: 'cpu', on: true }))], g: null, resume });
 const human = s => s.kind === 'guest' && s.on;
 const send = (s, m) => { try { if (s.dc && s.dc.readyState === 'open') s.dc.send(JSON.stringify(m)); } catch { } };
 function attach(slot, pc, dc) {
@@ -818,17 +833,17 @@ function sync() {
 }
 function startGame() {
   if (!room.resume) MJ.shuffle(room.slots);
-  LS.set('rule', room.rule);
+  LS.set('rule2', room.rule);
   room.g = new MJ.Game({ rule: room.rule, resume: room.resume, later: (ms, f) => setTimeout(() => { if (room && room.g) f(); }, ms), onChange: () => { if (!room || !room.g) return; if (room.g.phase === 'deal') LS.set('save', { ...room.g.save(), slots: pub(), solo: room.solo }); if (room.g.phase === 'over') LS.del('save'); sync(); } });
   room.resume = null; wake(); room.g.startHand();
 }
-const RULES = [['len', '長さ', [[1, '東風'], [2, '半荘']]], ['aka', '赤ドラ3枚', [[true, 'あり'], [false, 'なし']]], ['kuitan', '喰いタン', [[true, 'あり'], [false, 'なし']]], ['tobi', '0点未満で終了', [[true, 'あり'], [false, 'なし']]], ['dbl', 'ダブル役満', [[true, 'あり'], [false, 'なし']]], ['time', '持ち時間', [[0, 'なし'], [15, '15秒'], [30, '30秒']]]];
+const RULES = [['len', '長さ', [[1, '東風'], [2, '半荘']]], ['aka', '赤ドラ3枚', [[true, 'あり'], [false, 'なし']]], ['kuitan', '喰いタン', [[true, 'あり'], [false, 'なし']]], ['tobi', '0点未満で終了', [[true, 'あり'], [false, 'なし']]], ['dbl', 'ダブル役満', [[true, 'あり'], [false, 'なし']]], ['time', '持ち時間', [[0, 'なし'], ['3+5', '3+5'], ['5+20', '5+20'], ['60+0', '60']]]];
 function drawLobby() {
   const host = !!room, d = host ? { slots: pub(), rule: room.rule, me: 0 } : me.lobby; if (!d) return; show('lobby');
   $('seats').innerHTML = d.slots.map((s, i) => `<div class="seat">${face(27 + i)}<div><b>${esc(s.name)}</b><span class="muted">${s.kind === 'cpu' ? 'CPU' : s.kind === 'me' ? (host ? 'あなた(親機)' : '親機') : !s.on ? '未接続(CPUが代打ち)' : i === d.me ? 'あなた' : '接続中'}</span></div>${host && !room.solo && s.kind !== 'me' ? `<button class="${s.kind === 'guest' && s.on ? 'line' : 'pri'}" data-inv="${i}">${s.kind === 'cpu' ? '招待' : s.on ? '入替' : '再接続'}</button>` : '<span></span>'}</div>`).join('');
   $('rules').innerHTML = RULES.map(([k, n, o]) => `<div class="opt"><span>${n}</span><div class="seg">${o.map(([v, l], j) => `<button data-r="${k}" data-j="${j}" aria-pressed="${d.rule[k] === v}" ${host && !room.resume ? '' : 'disabled'}>${l}</button>`).join('')}</div></div>`).join('');
   $('start').hidden = !host; $('start').textContent = host && room.resume ? '続きから再開する' : '対局を始める';
-  $('lbNote').textContent = host ? '空いた席はCPUが打ちます。席順は開始時に抽選します。25,000点持ち30,000点返し、ウマ10-20。' : '親機が対局を始めるのを待っています。';
+  $('lbNote').textContent = host ? '空いた席はCPUが打ちます。席順は開始時に抽選します。25,000点持ち25,000点返し、ウマ5-15、オカなし。1位が30,000点に届かなければ延長します。' : '親機が対局を始めるのを待っています。';
 }
 $('seats').onclick = e => { const b = e.target.closest('[data-inv]'); if (b) invite(room.slots[+b.dataset.inv]); };
 $('rules').onclick = e => { const b = e.target.closest('[data-r]'); if (b && room) { room.rule[b.dataset.r] = RULES.find(r => r[0] === b.dataset.r)[2][+b.dataset.j][0]; sync(); } };
@@ -946,7 +961,7 @@ const auto = { win: false, call: false, giri: false };
 function autoMove(v) { const o = v.opts; if (!o) return null; if (o.type === 'claim') return o.ron ? auto.win ? { a: 'ron' } : null : auto.call ? { a: 'pass' } : null; if (o.type === 'act') { if (o.tsumo) return auto.win ? { a: 'tsumo' } : null; if (auto.giri && v.drawn !== null && !o.riichi && !o.ankan && !o.kakan) return { a: 'discard', id: v.drawn }; } return null; }
 function drawAuto() { $('auto').innerHTML = [['win', '自動<br>和了'], ['call', '鳴き<br>なし'], ['giri', 'ツモ<br>切り']].map(([k, l]) => `<button data-k="${k}" aria-pressed="${auto[k]}">${l}</button>`).join(''); }
 $('auto').onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; auto[b.dataset.k] = !auto[b.dataset.k]; drawAuto(); const x = V && autoMove(V); if (x) act(x); }; drawAuto();
-setInterval(() => { const l = V && V.opts && V.opts.type !== 'next' && dueAt ? Math.max(0, Math.ceil((dueAt - Date.now()) / 1000)) : ''; if ($('sec').textContent !== String(l)) $('sec').textContent = l; }, 200);
+setInterval(() => { let l = ''; if (V && V.opts && V.opts.type !== 'next' && dueAt) { const r = Math.max(0, dueAt - Date.now()), b = V.bank || 0; l = r > b ? Math.ceil((r - b) / 1000) + (b >= 1000 ? '+' + Math.round(b / 1000) : '') : String(Math.ceil(r / 1000)); } if ($('sec').textContent !== l) $('sec').textContent = l; }, 200);
 const STP = ['よろしく', 'ナイス', 'ありがとう', 'まって', 'はやく〜', 'くやしい', 'やばい', 'ドンマイ', 'おつかれ'];
 $('stamp').onclick = () => sheet(`<h2>声をかける</h2><div class="stp">${STP.map((s, i) => `<button class="line" data-x="stp" data-i="${i}">${s}</button>`).join('')}</div><button class="pri" data-x="close">閉じる</button>`, 'stp');
 function shout(seat, i) { if (V && STP[i]) say(seat, STP[i], 1); }
@@ -976,7 +991,7 @@ function draw() {
   $('names').innerHTML = N; $('mym').innerHTML = v.p[st].melds.map(m => meldHtml(m, st)).join('');
   h += `<div class="mid"><h3>${WIND[v.wind]}${v.kyoku + 1}局</h3><p>余 ${v.left}${document.body.classList.contains('land') ? '' : `<br>${v.honba}本場 供託${v.sticks}`}</p></div>` + v.p.map(p => p._sc).join('') + '<i id="tm"></i>';
   const says = [...$('tbl').querySelectorAll('.say')]; $('tbl').innerHTML = h; $('tbl').append(...says); evShown = v.last.n;
-  const tm = $('tm'); if (v.tl && v.rule.time) { tm.style.width = v.tl / v.rule.time / 10 + '%'; requestAnimationFrame(() => requestAnimationFrame(() => { tm.style.transition = `width ${v.tl}ms linear`; tm.style.width = '0'; })); }
+  const tm = $('tm'); if (v.tl) { tm.style.width = Math.min(100, v.tl / (v.base + v.bank) * 100) + '%'; requestAnimationFrame(() => requestAnimationFrame(() => { tm.style.transition = `width ${v.tl}ms linear`; tm.style.width = '0'; })); }
   drawHand(); drawActs(); drawEnd();
 }
 const okTiles = () => { const o = V.opts; return o && o.type === 'act' ? mode === 'riichi' ? o.riichi : o.discards : null; };
