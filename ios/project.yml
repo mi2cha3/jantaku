@@ -17,15 +17,15 @@ targets:
       properties:
         CFBundleDisplayName: 雀卓
         CFBundleDevelopmentRegion: ja
-        CFBundleShortVersionString: "1.2"
-        CFBundleVersion: "3"
+        CFBundleShortVersionString: "1.3"
+        CFBundleVersion: "4"
         LSRequiresIPhoneOS: true
         UILaunchScreen: {}
         UIRequiresFullScreen: true
         UIStatusBarHidden: true
         ITSAppUsesNonExemptEncryption: false
         NSLocalNetworkUsageDescription: 近くのiPhoneを見つけて、直接つないで対局やチャットをするために使います。
-        NSBonjourServices: [_jantaku-p2p._tcp, _jantaku-chat._tcp, _jantaku-chat._udp]
+        NSBonjourServices: [_jantaku-p2p._tcp, _jantaku-talk._tcp]
         UIBackgroundModes: [audio]
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait

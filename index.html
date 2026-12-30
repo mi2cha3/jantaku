@@ -251,7 +251,7 @@ details summary{min-height:44px;display:flex;align-items:center;color:var(--soft
 <button class="cb pri" id="cfl" data-chat>チャット<b></b></button>
 <div class="lay" id="chat"><section class="cp" aria-label="チャット">
   <div class="ct"><h2>チャット</h2><button id="csb" aria-expanded="false">設定</button><button id="cx">閉じる</button></div>
-  <div id="cset" hidden><label class="f" for="cn"><span>名前</span><input type="text" id="cn" maxlength="8" autocomplete="off"></label><div class="opt"><span>新着の音</span><div class="seg" id="cs"><button data-v="1">オン</button><button data-v="">オフ</button></div></div></div>
+  <div id="cset" hidden><label class="f" for="cn"><span>名前</span><input type="text" id="cn" maxlength="8" autocomplete="off"></label><div class="opt"><span>新着の音</span><div class="seg" id="cs"><button data-v="1">オン</button><button data-v="">オフ</button></div></div><div class="opt"><span>閉じている間も受け取る<br><span class="muted">「いつも」は電池の減りが早くなります</span></span><div class="seg" id="caw"><button data-v="">対局中だけ</button><button data-v="1">いつも</button></div></div></div>
   <div id="con"></div><div id="clog" role="log"></div><div id="cnt" role="status"></div>
   <form id="cf"><input type="text" id="ci" maxlength="50" autocomplete="off" enterkeyhint="send" aria-label="発言" placeholder="近くの全員へ(50文字まで)"><button class="pri" id="cg">送る</button></form>
 </section></div>
@@ -1385,7 +1385,8 @@ if (CH) {
     for (const m of got) { m.d[uid] = nick(); if (!isOpen()) unread.add(m.i); }
     for (const i of unread) if (!has(i)) unread.delete(i);
     if (kept.length || dirty.v) { save(); draw(); }
-    if (got.length && ding) beep(880, .16);
+    if (got.length && document.hidden) { const m = got[got.length - 1]; NAT.postMessage({ t: 'note', title: (m.n || '友達') + (got.length > 1 ? ' ほか' : ''), m: m.x }); }
+    if (got.length && ding && !document.hidden) beep(880, .16);
     return { kept, got };
   }
   const ack = got => { if (got.length) flood({ k: 'a', u: uid, n: nick(), m: got.map(m => m.i) }); };
@@ -1434,6 +1435,8 @@ if (CH) {
   };
   $('cg').addEventListener('pointerdown', e => { if (document.activeElement === $('ci')) e.preventDefault(); }); // 送ってもキーボードを閉じない
   const sndUI = () => $('cs').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', !!b.dataset.v === ding));
+  let always = LS.get('chatAlways', false); const awUI = () => { $('caw').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', !!b.dataset.v === always)); NAT.postMessage({ t: 'awake', on: always }); };
+  $('caw').onclick = e => { const b = e.target.closest('button'); if (b) { always = !!b.dataset.v; LS.set('chatAlways', always); awUI(); } }; awUI();
   $('cs').onclick = e => { const b = e.target.closest('button'); if (b) { ding = !!b.dataset.v; LS.set('chatSnd', ding); sndUI(); } }; sndUI();
   $('csb').onclick = () => { const h = $('cset').hidden = !$('cset').hidden; $('csb').setAttribute('aria-expanded', !h); $('cn').value = LS.get('name', ''); };
   const rename = v => { const n = str(v.trim(), 8); if (n) LS.set('name', n); $('name').value = $('cn').value = LS.get('name', ''); hello(); draw(); return !!n; };
@@ -1456,6 +1459,7 @@ if (CH) {
   function invited(p) {
     const r = str(p.r, 20); if (!r || r === uid || me && App.host_ === r) return;
     $('inv').innerHTML = `<div><p>${tag(str(p.u, 20), str(p.n, 8) || '名無し')}さんが卓に誘っています</p><small>${room || me ? '参加すると、いまの対局や部屋から抜けます。' : '2分たつと消えます。'}</small><div class="two"><button class="line" id="ivn">断る</button><button class="pri" id="ivy">参加する</button></div></div>`;
+    if (document.hidden) NAT.postMessage({ t: 'note', title: '対局のお誘い', m: (str(p.n, 8) || '名無し') + 'さんが卓に誘っています' });
     $('inv').classList.add('on'); if (ding) beep(660, .3); clearTimeout(invT); invT = setTimeout(hush, EXPIRE);
     $('ivn').onclick = hush;
     $('ivy').onclick = () => { hush(); closeChat(); leaveLink(); const go = () => { wantWatch = false; App.enter(r); }; if (room || me) { V = null; quit(); setTimeout(go, 700); } else go(); };

@@ -27,12 +27,14 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     private var browser: NWBrowser?
     private var rooms: [Room] = []
     private var links: [String: Link] = [:]
+    private var chatAlways = false
     private let awake = StayAwake()
     private var ticker: Timer?
     private var lastTick = Date()
 
     override init() {
         super.init()
+        chat.staysAwake = { [weak self] in self.map { $0.role != .none || $0.chatAlways } ?? false }
         let c = NotificationCenter.default
         c.addObserver(self, selector: #selector(resumed), name: UIApplication.didBecomeActiveNotification, object: nil)
     }
@@ -55,7 +57,14 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         case "drop":
             if let id = m["id"] as? String { close(id) }
         case "turn":
-            if let text = m["m"] as? String { notify(text) }
+            if let text = m["m"] as? String { notify("turn", "雀卓", text) }
+        case "note":
+            if let title = m["title"] as? String, let text = m["m"] as? String { notify("chat", title, text) }
+        case "awake":
+            // 部屋にいなくても、閉じている間のチャットを受け取る
+            chatAlways = m["on"] as? Bool ?? false
+            if chatAlways { askNotification() }
+            keepAwake()
         case "stop":
             stop()
         default:
@@ -64,10 +73,20 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     }
 
     private func start() {
-        awake.start()
         askNotification()
+        keepAwake()
+        if role == .host { listen() } else if role == .guest { browse() }
+    }
+
+    private func keepAwake() {
+        guard role != .none || chatAlways else {
+            ticker?.invalidate(); ticker = nil
+            awake.stop()
+            return
+        }
+        awake.start()
+        guard ticker == nil else { return }
         lastTick = Date()
-        ticker?.invalidate()
         // 裏にいる間もゲーム画面の時計を進める
         ticker = Timer.scheduledTimer(withTimeInterval: 0.7, repeats: true) { [weak self] _ in
             guard let self = self else { return }
@@ -76,7 +95,6 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
                 self.web?.evaluateJavaScript("window.__bg = Date.now(); 1", completionHandler: nil)
             }
         }
-        if role == .host { listen() } else if role == .guest { browse() }
     }
 
     private func stopSearching() {
@@ -89,18 +107,17 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         for id in Array(links.keys) { close(id) }
         rooms = []
         role = .none
-        ticker?.invalidate(); ticker = nil
-        awake.stop()
+        keepAwake()
         UNUserNotificationCenter.current().removeAllDeliveredNotifications()
     }
 
     /// 裏で止められていた場合は、募集や検索をやり直す
     @objc private func resumed() {
         UNUserNotificationCenter.current().removeAllDeliveredNotifications()
-        guard role != .none else { return }
+        guard role != .none || chatAlways else { return }
         awake.start()
         if Date().timeIntervalSince(lastTick) > 4 {
-            if role == .host { listen() } else if !links.values.contains(where: { $0.open }) { browse() }
+            if role == .host { listen() } else if role == .guest && !links.values.contains(where: { $0.open }) { browse() }
         }
         lastTick = Date()
     }
@@ -248,13 +265,13 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
 
-    private func notify(_ text: String) {
+    private func notify(_ id: String, _ title: String, _ text: String) {
         guard UIApplication.shared.applicationState != .active else { return }
         let c = UNMutableNotificationContent()
-        c.title = "雀卓"
+        c.title = title
         c.body = text
         c.sound = .default
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "turn", content: c, trigger: nil))
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: c, trigger: nil))
     }
 
     // MARK: 画面への知らせ
