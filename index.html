@@ -77,10 +77,12 @@ input[type=text],textarea{width:100%;min-height:44px;border:0;border-radius:10px
 .cam p{padding:0 56px;margin:0}
 .step{margin:16px 0 0;font-size:16px}
 details summary{min-height:44px;display:flex;align-items:center;color:var(--soft);cursor:pointer}
+#rno{text-align:center;margin-bottom:12px}#rno strong{display:block;font:800 46px/1.15 var(--min);letter-spacing:.12em}#rno .qr{max-width:200px}
 #msg{color:#ffd08a;min-height:1.5em;text-align:center}
 </style>
 <main id="lobby" class="scr"><div class="in">
   <div class="bar"><h2>部屋</h2><button class="line" id="lbBack">閉じる</button></div>
+  <div id="rno" hidden></div>
   <div id="seats"></div>
   <div id="rules" style="margin-top:14px"></div>
   <div class="btns"><button class="pri" id="start">対局を始める</button></div>
@@ -835,7 +837,8 @@ function attach(slot, pc, dc) {
   };
   dc.onclose = () => { if (slot.dc === dc && slot.on) { slot.on = false; sync(); } };
 }
-setInterval(() => { if (room) for (const s of room.slots) if (human(s) && Date.now() - s.seen > 15000) { s.on = false; sync(); } if (me && me.dc && me.dc.readyState === 'open') { try { me.dc.send('{"k":"ping"}'); } catch { } if (Date.now() - me.seen > 15000) lost(); } }, 4000);
+const wait_ = () => App && App.net ? 40000 : 15000; // 機内Wi-Fiは途切れやすいので長めに待つ
+setInterval(() => { if (room) for (const s of room.slots) if (human(s) && Date.now() - s.seen > wait_()) { s.on = false; sync(); } if (me && me.dc && me.dc.readyState === 'open') { try { me.dc.send('{"k":"ping"}'); } catch { } if (Date.now() - me.seen > wait_()) lost(); } }, 4000);
 const pub = () => room.slots.map(s => ({ name: s.name, kind: s.kind, on: s.on }));
 function sync() {
   if (!room) return; const g = room.g;
@@ -846,7 +849,7 @@ function sync() {
 function startGame() {
   if (!room.resume) MJ.shuffle(room.slots);
   LS.set('rule3', room.rule);
-  room.g = new MJ.Game({ rule: room.rule, resume: room.resume, later: (ms, f) => setTimeout(() => { if (room && room.g) f(); }, ms), onChange: () => { if (!room || !room.g) return; if (room.g.phase === 'deal') LS.set('save', { ...room.g.save(), slots: pub(), solo: room.solo }); if (room.g.phase === 'over') LS.del('save'); sync(); } });
+  room.g = new MJ.Game({ rule: room.rule, resume: room.resume, later: (ms, f) => setTimeout(() => { if (room && room.g) f(); }, ms), onChange: () => { if (!room || !room.g) return; if (room.g.phase === 'deal') LS.set('save', { ...room.g.save(), slots: pub(), solo: room.solo, net: !!(App && App.net) }); if (room.g.phase === 'over') LS.del('save'); sync(); } });
   room.resume = null; wake(); room.g.startHand();
 }
 const RULES = [['n', '人数', [[4, '四人'], [3, '三人']]], ['len', '長さ', [[1, '東風'], [2, '半荘']]], ['aka', '赤ドラ', [[true, 'あり'], [false, 'なし']]], ['kuitan', '喰いタン', [[true, 'あり'], [false, 'なし']]], ['tobi', '0点未満で終了', [[true, 'あり'], [false, 'なし']]], ['dbl', 'ダブル役満', [[true, 'あり'], [false, 'なし']]], ['uma', 'ウマ・オカ', d => [['10-30', d.n === 3 ? '20 オカあり' : '10-30 オカあり'], ['5-15', d.n === 3 ? '15 なし' : '5-15 なし']]], ['time', '持ち時間', [[0, '無制限'], ['3+5', '3+5'], ['5+20', '5+20'], ['60+0', '60']]]];
@@ -854,10 +857,12 @@ const opt = (o, r) => typeof o === 'function' ? o(r) : o;
 function drawLobby() {
   const host = !!room, d = host ? { slots: pub(), rule: room.rule, me: 0 } : me.lobby; if (!d) return; show('lobby');
   $('seats').innerHTML = d.slots.map((s, i) => `<div class="seat">${face(27 + i)}<div><b>${esc(s.name)}</b><span class="muted">${s.kind === 'cpu' ? 'CPU' : s.kind === 'me' ? (host ? 'あなた(親機)' : '親機') : !s.on ? '未接続(CPUが代打ち)' : i === d.me ? 'あなた' : '接続中'}</span></div>${host && !App && !room.solo && s.kind !== 'me' ? `<button class="${s.kind === 'guest' && s.on ? 'line' : 'pri'}" data-inv="${i}">${s.kind === 'cpu' ? '招待' : s.on ? '入替' : '再接続'}</button>` : '<span></span>'}</div>`).join('');
+  const no = host && App && App.net && !room.solo; $('rno').hidden = !no;
+  if (no && $('rno').dataset.c !== App.code) { $('rno').dataset.c = App.code; $('rno').innerHTML = App.code ? `<span class="muted">部屋番号</span><strong>${App.code}</strong><p class="muted">友達は「部屋に入る」でこの番号を入れるか、下のQRをカメラで読みます。</p><div class="qr">${qrSvg(location.href.split('#')[0] + '#r=' + App.code)}</div><button class="line" id="rcp">リンクをコピー</button>` : '<p class="muted">部屋を用意しています…<br>進まないときは、ネットにつながっているか確かめてください。</p>'; if ($('rcp')) $('rcp').onclick = async () => { try { await navigator.clipboard.writeText(location.href.split('#')[0] + '#r=' + App.code); $('rcp').textContent = 'コピーしました'; } catch { $('rcp').textContent = 'コピーできませんでした'; } }; }
   $('rules').innerHTML = RULES.map(([k, n, o]) => `<div class="opt"><span>${n}</span><div class="seg">${opt(o, d.rule).map(([v, l], j) => `<button data-r="${k}" data-j="${j}" aria-pressed="${d.rule[k] === v}" ${host && !room.resume ? '' : 'disabled'}>${l}</button>`).join('')}</div></div>`).join('');
   $('start').hidden = !host; $('start').textContent = host && room.resume ? '続きから再開する' : '対局を始める';
   const three = d.rule.n === 3, a = three ? '35,000' : '25,000', g = three ? '40,000' : '30,000';
-  $('lbNote').textContent = (host ? App && !room.solo ? '友達がアプリで「近くの部屋に入る」を押すと、空席に入ります。' : '' : '親機が対局を始めるのを待っています。') + (three ? '二〜八萬を除き、北は抜きドラ。チーなし、ツモ損。赤ドラは筒子と索子に1枚ずつ。' : '赤ドラは各色1枚。') + `${a}点持ち。` + (d.rule.uma === '10-30' ? `${g}点返しで、ウマは${three ? '1位+20、2位0、3位−20。1位にオカ15' : '1位+30、2位+10、3位−10、4位−30。1位にオカ20'}が付きます。` : `${a}点返し、オカなし。ウマは${three ? '1位+15、3位−15' : '1位+15、2位+5、3位−5、4位−15'}。`) + `1位が${g}点に届かなければ延長します。空いた席はCPUが打ち、席順は開始時に抽選します。`;
+  $('lbNote').textContent = (host ? App && !App.net && !room.solo ? '友達がアプリで「近くの部屋に入る」を押すと、空席に入ります。' : '' : '親機が対局を始めるのを待っています。') + (three ? '二〜八萬を除き、北は抜きドラ。チーなし、ツモ損。赤ドラは筒子と索子に1枚ずつ。' : '赤ドラは各色1枚。') + `${a}点持ち。` + (d.rule.uma === '10-30' ? `${g}点返しで、ウマは${three ? '1位+20、2位0、3位−20。1位にオカ15' : '1位+30、2位+10、3位−10、4位−30。1位にオカ20'}が付きます。` : `${a}点返し、オカなし。ウマは${three ? '1位+15、3位−15' : '1位+15、2位+5、3位−5、4位−15'}。`) + `1位が${g}点に届かなければ延長します。空いた席はCPUが打ち、席順は開始時に抽選します。`;
 }
 $('seats').onclick = e => { const b = e.target.closest('[data-inv]'); if (b) invite(room.slots[+b.dataset.inv]); };
 $('rules').onclick = e => { const b = e.target.closest('[data-r]'); if (!b || !room) return; const k = b.dataset.r, v = opt(RULES.find(r => r[0] === k)[2], room.rule)[+b.dataset.j][0];
@@ -867,23 +872,26 @@ $('rules').onclick = e => { const b = e.target.closest('[data-r]'); if (!b || !r
   }
   room.rule[k] = v; sync(); };
 $('start').onclick = startGame;
-const quit = () => { if (room) room.slots.forEach(s => { if (s.off) { try { s.off.pc.close(); } catch { } } send(s, { k: 'bye' }); const p = s.pc; if (p) setTimeout(() => p.close(), 300); }); if (me && me.pc) me.pc.close(); if (App) setTimeout(() => { if (!room && !me) App.stop(); }, 400); room = me = null; if (location.hash) history.replaceState(null, '', location.pathname); $('ov').classList.remove('on'); home(); };
+const quit = () => { if (room) room.slots.forEach(s => { if (s.off) { try { s.off.pc.close(); } catch { } } send(s, { k: 'bye' }); const p = s.pc; if (p) setTimeout(() => p.close(), 300); }); if (me && me.pc) me.pc.close(); { const a = App; if (a) setTimeout(() => { if (!room && !me) a.stop(); }, 400); } room = me = null; if (location.hash) history.replaceState(null, '', location.pathname); $('ov').classList.remove('on'); home(); };
 $('lbBack').onclick = quit;
 function home() { show('home'); const s = LS.get('save', null); $('bResume').hidden = !s; }
 const saveName = () => LS.set('name', $('name').value.trim());
 $('name').value = LS.get('name', ''); $('name').onchange = saveName;
 $('bSolo').onclick = () => { saveName(); room = newRoom(true); if (!$('name').value.trim()) room.slots[0].name = 'あなた'; sync(); };
-$('bHost').onclick = () => { saveName(); if (!canP2P) return noP2P(); room = newRoom(false); if (App) App.host(); sync(); };
-$('bResume').onclick = () => { const s = LS.get('save', null); if (!s) return; if (!s.solo && !canP2P) return noP2P(); room = newRoom(s.solo, s); if (App && !s.solo) App.host(); sync(); };
-$('bJoin').onclick = () => { saveName(); if (!canP2P) return noP2P(); if (App) App.browse(); else joinScan(); };
+$('bHost').onclick = () => { saveName(); if (!canP2P) return noP2P(); if (netApp) { sheet('<h2>つなぎ方を選ぶ</h2><button class="pri" data-x="hnet">ネット経由(番号で参加)</button><p class="muted">機内Wi-Fiや、離れた場所の友達とも打てます。</p><button class="line" data-x="hqr">QRで直接つなぐ</button><p class="muted">圏外でも、全員が同じWi-Fiにいれば打てます。</p>', 'how'); return; } hostNow(); };
+const hostNow = net => { if (netApp) App = net ? netApp : null; room = newRoom(false); if (App) App.host(); sync(); };
+$('bResume').onclick = () => { const s = LS.get('save', null); if (!s) return; if (!s.solo && !canP2P) return noP2P(); if (netApp) App = s.net ? netApp : null; room = newRoom(s.solo, s); if (App && !s.solo) App.host(true); sync(); };
+if (!NAT && LS.get('relay', '')) $('bJoin').textContent = '部屋に入る';
+$('bJoin').onclick = () => { saveName(); if (!canP2P) return noP2P(); if (netApp) App = netApp; if (App) App.browse(); else joinScan(); };
 function noP2P() { sheet(`<h2>この画面では友達とつなげません</h2><p>${inClaude ? 'Claudeの中では、スマホ同士の直接通信とカメラが使えません。友達と打つには、このアプリのファイルをWebに置いて、SafariやChromeで開いてください。ここではCPUと打てます。' : 'このブラウザは端末同士の直接通信(WebRTC)に対応していません。SafariかChromeで開いてください。'}</p><button class="pri" data-x="close">閉じる</button>`); }
 
 /* ===== iPhoneアプリ版: 近くのiPhoneと直接つなぐ(QR不要) ===== */
 let uid = LS.get('uid', ''); if (!uid) { uid = Array.from({ length: 12 }, () => MJ.rnd(36).toString(36)).join(''); LS.set('uid', uid); }
-const App = NAT ? (() => {
-  const post = m => NAT.postMessage(m), links = {}; let rooms = [], want = '', going = '', role = '';
+const mkApp = (post, net) => {
+  const links = {}; let rooms = [], want = '', going = '', role = '';
   const link = id => { const l = { id, readyState: 'open', onmessage: null, onclose: null, send: d => { if (links[id] === l) post({ t: 'send', to: id, d }); }, close: () => { l.readyState = 'closed'; if (links[id] !== l) return; delete links[id]; post({ t: 'drop', id }); } }; return links[id] = l; };
-  const list = () => { if (role !== 'browse' || want) return; $('lkBody').innerHTML = rooms.length ? rooms.map(r => `<div class="opt"><b>${esc(r.name)}の部屋</b><button class="pri" data-id="${esc(r.id)}">${going === r.id ? '接続中…' : '入る'}</button></div>`).join('') : '<p class="muted">近くの部屋を探しています…<br>親機の人が「友達と打つ」を押すと、ここに出ます。</p>'; };
+  const list = () => { if (net || role !== 'browse' || want) return; $('lkBody').innerHTML = rooms.length ? rooms.map(r => `<div class="opt"><b>${esc(r.name)}の部屋</b><button class="pri" data-id="${esc(r.id)}">${going === r.id ? '接続中…' : '入る'}</button></div>`).join('') : '<p class="muted">近くの部屋を探しています…<br>親機の人が「友達と打つ」を押すと、ここに出ます。</p>'; };
+  const enter = c => { want = c; going = ''; msg('部屋につないでいます…'); post({ t: 'browse', code: c }); };
   const join = id => { going = id; list(); post({ t: 'join', id }); };
   $('lkBody').addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b && !going) join(b.dataset.id); });
   function seatFor(m, name) { const S = room.slots, g = s => s.kind === 'guest'; return S.find(s => g(s) && s.uid && s.uid === m.uid) || S.find(s => g(s) && !s.on && s.name === name) || S.find(s => s.kind === 'cpu') || S.find(s => g(s) && !s.on); }
@@ -898,18 +906,68 @@ const App = NAT ? (() => {
     if (m.t === 'rooms') { rooms = m.list; if (want && !going) { const r = rooms.find(r => r.uid === want); if (r) join(r.id); } list(); }
     else if (m.t === 'peer' && m.on) { const l = link(m.id); if (role === 'host') arrive(l); else { const r = rooms.find(r => r.id === m.id); if (r) hostUid = r.uid; going = want = ''; role = 'guest'; $('ov').classList.remove('on'); beep(660, .15); asGuest(l, l); } }
     else if (m.t === 'peer') { const l = links[m.id]; delete links[m.id]; if (l) { l.readyState = 'closed'; if (l.onclose) l.onclose(); } else if (going === m.id) { going = ''; if (want) setTimeout(() => want && window.__mj({ t: 'rooms', list: rooms }), 1500); else { list(); msg('入れませんでした。もう一度「入る」を押してください。'); } } }
+    else if (m.t === 'sync') { if (role === 'host') sync(); }
+    else if (m.t === 'code') { code = m.code; if (room && !room.g) drawLobby(); }
+    else if (m.t === 'noroom') { if (role === 'browse' && !$('ov').classList.contains('on')) { want = ''; msg(m.full ? 'その部屋は満員です。' : 'その番号の部屋はありません。番号を確かめてください。'); } }
     else if (m.t === 'data') { const l = links[m.id]; if (l && l.onmessage) l.onmessage({ data: m.d }); }
     else if (m.t === 'err') msg('近くのiPhoneを探せません。「設定」→「雀卓」で「ローカルネットワーク」をオンにし、Wi-Fiもオンにしてください。');
   };
-  let hostUid = '';
-  $('bJoin').textContent = '近くの部屋に入る';
+  let hostUid = '', code = '';
+  if (!net) $('bJoin').textContent = '近くの部屋に入る';
   return {
-    host() { role = 'host'; post({ t: 'host', name: myName(), uid }); },
-    browse() { role = 'browse'; want = going = ''; rooms = []; show('link'); msg(''); $('lkT').textContent = '近くの部屋'; post({ t: 'browse', name: myName(), uid }); list(); },
-    again() { want = hostUid; going = ''; rooms = []; role = 'browse'; post({ t: 'browse', name: myName(), uid }); sheet('<h2>つなぎ直しています</h2><p>同じ席に自動で戻ります。その間はCPUが代わりに打ちます。親機がこのアプリを開いているか確認してください。</p><button class="line" data-x="quit">やめる</button>', 'again'); },
+    net, get code() { return code; },
+    enter(c) { role = 'browse'; show('link'); enter(c); },
+    host(resume) { role = 'host'; code = ''; post({ t: 'host', name: myName(), uid, resume }); },
+    browse() { role = 'browse'; want = going = ''; rooms = []; show('link'); msg(''); $('lkT').textContent = net ? '部屋に入る' : '近くの部屋'; if (net) {
+      $('lkBody').innerHTML = `<p class="step"><b>親機の画面に出ている6桁の番号</b></p><input type="text" id="rc" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="000000" style="font-size:32px;text-align:center;letter-spacing:.2em;margin:10px 0"><button class="pri" id="rgo" style="width:100%">入る</button><button class="line" id="rqr" style="width:100%;margin-top:26px">ネットを使わず、QRで直接つなぐ</button>`;
+      $('rgo').onclick = () => { const c = $('rc').value.replace(/[０-９]/g, d => String.fromCharCode(d.charCodeAt(0) - 0xfee0)).replace(/\D/g, ''); if (c.length !== 6) return msg('6桁の番号を入れてください。'); enter(c); };
+      $('rqr').onclick = () => { App = null; joinScan(); };
+    } else { post({ t: 'browse', name: myName(), uid }); list(); } },
+    again() { want = hostUid; going = ''; rooms = []; role = 'browse'; post({ t: 'browse', name: myName(), uid, code: hostUid }); sheet('<h2>つなぎ直しています</h2><p>同じ席に自動で戻ります。その間はCPUが代わりに打ちます。親機がこのアプリを開いているか確認してください。</p><button class="line" data-x="quit">やめる</button>', 'again'); },
     stop() { role = want = going = ''; post({ t: 'stop' }); for (const k in links) delete links[k]; }
   };
-})() : null;
+};
+/* ===== ネット経由: 中継サーバーを通す(直接通信を止めているWi-Fiでも使える) ===== */
+const RELAY = LS.get('relay', '');
+const mkRelay = emit => {
+  let ws = null, role = '', code = '', key = '', gid = '', n = 0, timer = 0, joined = false; const known = new Set(), off = {};
+  const rid = k => Array.from({ length: k }, () => MJ.rnd(36).toString(36)).join(''), num = () => String(MJ.rnd(900000) + 100000);
+  const raw = m => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); };
+  const halt = () => { clearTimeout(timer); const w = ws; ws = null; if (w) w.close(); };
+  function open() {
+    clearTimeout(timer); const w = ws = new WebSocket(`${RELAY.replace(/^http/, 'ws').replace(/\/$/, '')}/room/${code}?` + (role === 'host' ? `role=host&key=${key}` : `role=guest&id=${gid}`));
+    const slow = setTimeout(() => { if (ws === w && w.readyState === 0) w.close(); }, 15000);
+    w.onopen = () => { clearTimeout(slow); if (ws !== w) return; n = 0; if (role === 'host') { LS.set('host', { code, key }); emit({ t: 'code', code }); } };
+    w.onmessage = e => {
+      if (ws !== w) return; let m; try { m = JSON.parse(e.data); } catch { return; }
+      if (role === 'host') {
+        if (m.t === 'on') { clearTimeout(off[m.id]); delete off[m.id]; if (known.has(m.id)) emit({ t: 'sync' }); else { known.add(m.id); emit({ t: 'peer', id: m.id, on: true }); } }
+        else if (m.t === 'off') off[m.id] = setTimeout(() => { known.delete(m.id); delete off[m.id]; emit({ t: 'peer', id: m.id, on: false }); }, 12000);
+        else if (m.t === 'data') emit({ t: 'data', id: m.id, d: m.d });
+      } else if (m.t === 'host') { if (m.on && !joined) emit({ t: 'rooms', list: [{ id: 'H', uid: code, name: code }] }); }
+      else if (m.t === 'data') emit({ t: 'data', id: 'H', d: m.d });
+    };
+    w.onclose = e => {
+      clearTimeout(slow); if (ws !== w) return; ws = null;
+      if (e.code === 4009) { code = num(); key = rid(24); open(); return; }
+      if (e.code === 4002 || e.code === 4001) return;
+      if (e.code === 4004 || e.code === 4003) { emit({ t: 'noroom', full: e.code === 4003 }); if (role === 'guest') timer = setTimeout(open, 4000); return; }
+      timer = setTimeout(open, Math.min(8000, 800 * 1.7 ** n++));
+    };
+  }
+  addEventListener('online', () => { if (role && !ws) { n = 0; open(); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && role && !ws) { n = 0; open(); } });
+  return m => {
+    if (m.t === 'host') { halt(); role = 'host'; known.clear(); const o = m.resume && LS.get('host', null); code = o ? o.code : num(); key = o ? o.key : rid(24); n = 0; open(); }
+    else if (m.t === 'browse') { halt(); role = 'guest'; code = m.code; gid = rid(20); joined = false; n = 0; open(); }
+    else if (m.t === 'join') { joined = true; emit({ t: 'peer', id: 'H', on: true }); }
+    else if (m.t === 'send') raw(role === 'host' ? { to: m.to, d: m.d } : { d: m.d });
+    else if (m.t === 'drop') { if (role === 'host') { known.delete(m.id); raw({ drop: m.id }); } }
+    else if (m.t === 'stop') { if (role === 'host') { raw({ end: 1 }); LS.del('host'); } const w = ws; ws = null; clearTimeout(timer); role = ''; if (w) setTimeout(() => w.close(), 300); }
+  };
+};
+let App = NAT ? mkApp(m => NAT.postMessage(m), false) : null;
+const netApp = !NAT && RELAY && !inClaude ? mkApp(mkRelay(m => setTimeout(() => window.__mj(m), 0)), true) : null;
 
 /* ===== QRで接続 ===== */
 let cam = null, scanT = 0, jsqr = null, flow = 0;
@@ -1116,6 +1174,7 @@ $('sheet').onclick = e => {
   else if (x === 'snd') { snd = !snd; LS.set('snd', snd); menu(); } else if (x === 'tap2') { tap2 = !tap2; LS.set('tap2', tap2); menu(); }
   else if (x === 'rot') { rotOn = !rotOn; LS.set('rot', rotOn); fit(); menu(); } else if (x === 'cl') { cloth = +b.dataset.i; LS.set('cloth', cloth); dye(); menu(); }
   else if (x === 'stp') { const i = +b.dataset.i; close(); if (room) relay(V.seat, i); else if (me) me.dc.send(JSON.stringify({ k: 'say', i })); }
+  else if (x === 'hnet' || x === 'hqr') { $('ov').classList.remove('on'); sheetKey = ''; hostNow(x === 'hnet'); }
   else if (x === 'inv') { const s = room.slots[+b.dataset.i]; $('ov').classList.remove('on'); sheetKey = ''; invite(s); } else if (x === 'rejoin') { $('ov').classList.remove('on'); joinScan(); }
   else if (x === 'again') { $('ov').classList.remove('on'); sheetKey = ''; startGame(); }
 };
@@ -1127,7 +1186,7 @@ addEventListener('beforeunload', e => { if (room && room.g && !room.solo && room
   if (!('serviceWorker' in navigator)) { o.textContent = '圏外で使うには、https のページをSafariかChromeで開いてください'; return; }
   try { await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready; const ok = await caches.match('https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js'); o.textContent = ok || window.BarcodeDetector ? 'この端末に保存済み。圏外でも開けます' : '本体は保存済み。電波のある所でもう一度開くと、QR読み取りも保存します'; o.className = 'muted ok'; } catch { o.textContent = 'まだ圏外では開けません。電波のある所で開き直してください'; }
 })();
-const boot = () => { const p = Net.parse(decodeURIComponent(location.hash)); if (p && p.kind === 'O' && canP2P) { home(); joinWith(p); return true; } };
+const boot = () => { const c = location.hash.match(/^#r=(\d{6})$/); if (c && netApp) { history.replaceState(null, '', location.pathname + location.search); home(); App = netApp; App.enter(c[1]); return true; } const p = Net.parse(decodeURIComponent(location.hash)); if (p && p.kind === 'O' && canP2P) { home(); joinWith(p); return true; } };
 addEventListener('hashchange', () => { if (!room) boot(); }); if (!boot()) home();
 const fl = document.createElement('link'); fl.rel = 'stylesheet'; fl.href = 'https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@800&display=swap&text=' + encodeURIComponent('一二三四五六七八九萬東南西北發中どこでも雀卓部屋友達を招待局ポンチーカンロンツモリーチ九種九牌パス切るやめ戻0123456789・,オール'); document.head.append(fl);
 window.__jt = { get room() { return room; }, get V() { return V; } };
