@@ -59,6 +59,7 @@ input[type=text],textarea{width:100%;min-height:44px;border:0;border-radius:10px
     <div class="btns">
       <button class="pri" id="bHost">友達と打つ(部屋を作る)</button>
       <div class="two"><button id="bJoin">QRで参加</button><button id="bSolo">CPUと打つ</button></div>
+      <div class="two"><button class="line" id="bKifu">牌譜を見る</button><button class="line" id="bWatch" hidden>観戦する</button></div>
       <button class="line" id="bResume" hidden>前の対局を続きから</button>
     </div>
     <div class="muted" id="off">オフライン準備を確認しています</div>
@@ -85,9 +86,12 @@ details summary{min-height:44px;display:flex;align-items:center;color:var(--soft
   <div id="rno" hidden></div>
   <div id="seats"></div>
   <div id="rules" style="margin-top:14px"></div>
+  <div id="wbox" style="margin-top:12px"></div>
   <div class="btns"><button class="pri" id="start">対局を始める</button></div>
   <p class="muted" id="lbNote"></p>
 </div></main>
+
+<main id="kifu" class="scr"><div class="in"><div class="bar"><h2>牌譜</h2><button class="line" id="kBack">戻る</button></div><div id="klist"></div></div></main>
 
 <main id="link" class="scr"><div class="in">
   <div class="bar"><h2 id="lkT">つなぐ</h2><button class="line" id="lkBack">戻る</button></div>
@@ -183,6 +187,13 @@ details summary{min-height:44px;display:flex;align-items:center;color:var(--soft
 .land .say:not(.s){font-size:46px}
 #tm.x{display:none}.land #tm{display:none}
 .nk{font-style:normal;font-weight:700;font-size:12px;background:var(--back);color:#2a1700;border-radius:4px;padding:1px 6px;text-shadow:none}
+.kg{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid #1c564d}.kg button:first-child{text-align:left;font-weight:400;padding:9px 13px;line-height:1.6}
+.rp #auto,.rp #stamp,.wt #auto,.rp #sec{display:none!important}
+#hand button{position:relative}.ub{position:absolute;left:50%;top:-7px;transform:translateX(-50%);min-width:26px;padding:0 4px;border-radius:9px;background:#0b2f2b;color:#dbece6;font:700 13px/18px system-ui;text-align:center;text-decoration:none;box-shadow:0 0 0 1.5px #fdf6e2;z-index:2}.ub.best{background:var(--back);color:#2a1700}.ub.cut{box-shadow:0 0 0 2.5px var(--red)}
+#acts.rpb{flex-direction:column;gap:5px;flex-wrap:nowrap;width:100%}.rps{display:flex;gap:5px;align-items:center;justify-content:center;flex-wrap:wrap}
+#acts .rps button,.land #acts .rps button:not(.ch){font:700 14px/1 system-ui;min-width:42px;min-height:42px;padding:0 9px;transform:none;letter-spacing:0;border-radius:9px;background:#1d6e62;box-shadow:none;color:#fff}#acts .rps button.pri{background:var(--back)!important;color:#2a1700!important;text-shadow:none!important;min-width:60px!important}#acts .rps button.onb{box-shadow:inset 0 0 0 2px var(--back)!important}
+.land.rp #mine{padding-top:4px}.land.rp #acts .wt{position:absolute;right:calc(var(--sr) + 14px);bottom:calc(var(--hz) - 4px)}.land.rp #actw,.land.wt #actw{padding-left:calc(var(--sl) + 12px);padding-bottom:10px}.land #acts.rpb{align-items:flex-end;padding:0}.land .rps{background:#04110fb8;border-radius:12px;padding:4px 7px}.land.rp .p0{display:none}
+.sheet .rv{display:grid;grid-template-columns:1.2fr 1.4fr auto 1.4fr;align-items:center;gap:8px;text-align:left;padding:8px 12px;--w:24px}.sheet .rv span{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.rv small{color:#a3301f}
 #insets{position:fixed;visibility:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 </style>
 <main id="game" class="scr"><div class="wrap">
@@ -399,7 +410,7 @@ function pay(base, seat, dealer, from, N = 4) {
   return d;
 }
 
-const defaultRule = { n: 4, len: 2, aka: true, kuitan: true, tobi: true, time: 0, uma: '10-30', dbl: true };
+const defaultRule = { n: 4, len: 2, aka: true, kuitan: true, tobi: true, time: 0, uma: '10-30', open: false, dbl: true };
 function rnd(n) { const a = new Uint32Array(1), lim = 2 ** 32 - 2 ** 32 % n; do crypto.getRandomValues(a); while (a[0] >= lim); return a[0] % n; }
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
@@ -416,7 +427,15 @@ class Game {
   get end() { return this.N === 3 ? 94 : 122; } // 王牌14枚の手前
   get left() { return this.end - this.wi - this.rins; }
   nul() { return this.seats.map(() => null); }
-  ev(t, seat, x) { this.last = { n: ++this.evn, t, seat, ...x }; }
+  ev(t, seat, x) { this.last = { n: ++this.evn, t, seat, ...x }; this.note(t, seat, x || {}); }
+  /* 牌譜: [種類, 席, 牌, ドラ表示の枚数, 残り枚数, 鳴きの面子] を1手ずつ残す */
+  note(t, seat, x) {
+    const q = this.p[seat];
+    if (t === 'deal') { this.log = { w: this.wind, k: this.kyoku, h: this.honba, s: this.sticks, d: this.dealer, sc: this.score.slice(), hands: this.p.map(p => p.hand.slice()), dora: [0, 1, 2, 3, 4].map(i => this.wall[this.end + 4 + 2 * i]), ev: [] }; return; }
+    if (!this.log) return; let id = x.id ?? -1, m;
+    if (t === 'draw') id = q.drawn; else if (t === 'chi' || t === 'pon' || t === 'kan' && x.id === undefined) { m = q.melds[q.melds.length - 1]; m = { ...m, tiles: m.tiles.slice() }; } else if (t === 'kan') m = q.melds.some(y => y.k === 'ankan' && y.tiles.includes(id)) ? 'ankan' : 'kakan';
+    const r = [t, seat, id, this.shown, this.left]; if (m) r.push(m); this.log.ev.push(r);
+  }
   wait(ms, fn) { const s = ++this.stamp; this.later(ms, () => { if (s === this.stamp) fn(); }); }
   startHand() {
     this.start0 = this.score.slice(); this.sticks0 = this.sticks;
@@ -642,7 +661,7 @@ class Game {
   }
   finish(r, renchan, honba) {
     const before = this.score.slice(); this.score = this.score.map((v, i) => v + r.delta[i]); r.before = before; r.after = this.score.slice();
-    this.result = r; this.phase = 'end'; this.opts = this.nul();
+    this.result = r; this.phase = 'end'; if (this.log) this.log.r = r; this.opts = this.nul();
     const top = this.order()[0], max = this.score[top], last = this.wind * this.N + this.kyoku >= this.rule.len * this.N - 1, ext = this.wind >= this.rule.len; let end = false;
     if (this.rule.tobi && this.score.some(v => v < 0)) end = true;
     if (last && max >= this.goal && (ext || !renchan || top === this.dealer && r.type !== 'abort')) end = true;
@@ -688,6 +707,34 @@ function danger(v, t, vis) {
   });
   return d;
 }
+/* ---- 牌譜の再現: 1手ごとの盤面を並べて返す ---- */
+function replay(h, rule) {
+  const N = h.hands.length, st = { p: h.hands.map(x => ({ hand: x.slice(), drawn: null, melds: [], pond: [], riichi: 0, nuki: 0 })), score: h.sc.slice(), sticks: h.s, turn: h.d, shown: 1, left: (N === 3 ? 94 : 122) - 13 * N, last: { n: 0, t: 'deal', seat: h.d } }, out = [], copy = () => out.push(JSON.parse(JSON.stringify(st)));
+  let owe = -1, calls = false; copy();
+  h.ev.forEach(([t, s, id, shown, left, m], i) => {
+    const q = st.p[s], rm = x => { const k = q.hand.indexOf(x); if (k >= 0) q.hand.splice(k, 1); };
+    if (owe >= 0 && t !== 'ron') { st.score[owe] -= 1000; st.sticks++; } owe = -1;
+    st.shown = shown; st.left = left; st.last = { n: i + 1, t, seat: s, id };
+    if (t === 'draw') { q.hand.push(id); q.drawn = id; st.turn = s; }
+    else if (t === 'discard' || t === 'riichi') { rm(id); q.hand.sort((a, b) => a - b); q.pond.push({ id, giri: id === q.drawn, riichi: t === 'riichi', called: false }); q.drawn = null; if (t === 'riichi') { q.riichi = 1; owe = s; } }
+    else if (t === 'chi' || t === 'pon' || t === 'kan' && typeof m === 'object') { m.tiles.forEach(x => { if (x !== m.called) rm(x); }); const d = st.p[m.from].pond; d[d.length - 1].called = true; q.melds.push(m); q.drawn = null; st.turn = s; }
+    else if (t === 'kan') { if (m === 'ankan') { const b = T(id), ts = q.hand.filter(x => T(x) === b); q.hand = q.hand.filter(x => T(x) !== b); q.melds.push({ k: 'ankan', from: s, called: -1, tiles: ts, t: b }); } else { rm(id); const y = q.melds.find(y => y.k === 'pon' && y.t === T(id)); y.k = 'kakan'; y.added = id; y.tiles.push(id); } q.hand.sort((a, b) => a - b); q.drawn = null; }
+    else if (t === 'kita') { rm(id); q.hand.sort((a, b) => a - b); q.drawn = null; q.nuki++; }
+    if (i === h.ev.length - 1) st.end = true; copy();
+  });
+  return out;
+}
+/* ---- 振り返り: どれを切ると受け入れが何枚残るか(その席から見えている牌だけで数える) ---- */
+function analyze(v) {
+  const c = counts(v.hand), nm = v.p[v.seat].melds.length, vis = visible(v), threat = v.p.some((x, s) => s !== v.seat && x.riichi), out = [];
+  if (v.hand.length % 3 !== 2) return out;
+  for (let t = 0; t < 34; t++) if (c[t]) {
+    c[t]--; const s = shanten(c, nm), tiles = []; let n = 0;
+    for (let k = 0; k < 34; k++) if (vis[k] < 4 && c[k] < 4) { c[k]++; if (shanten(c, nm) < s) { n += 4 - vis[k]; tiles.push(k); } c[k]--; }
+    c[t]++; out.push({ t, s, n, tiles, dg: threat ? danger(v, t, vis) : 0 });
+  }
+  return out.sort((a, b) => a.s - b.s || b.n - a.n);
+}
 function ai(v) {
   const o = v.opts, me = v.p[v.seat], nm = me.melds.length, c = counts(v.hand); if (!o) return null;
   if (o.type === 'next') return { a: 'ok' };
@@ -719,7 +766,7 @@ function ai(v) {
   if (o.chi) { let bi = -1, bs = s0; o.chi.forEach((u, i) => { if (!(hasYk || tan && !isYao(t) && u.every(k => !isYao(T(k))))) return; const s = after(u); if (s < bs || s === bs && bi >= 0) { bs = s; bi = i; } }); if (bi >= 0) return { a: 'chi', i: bi }; }
   return { a: 'pass' };
 }
-return { T, AKA, isYao, nextDora, counts, WIND, shanten, waits, evaluate, basePts, rank, pay, Game, ai, visible, shuffle, rnd, defaultRule };
+return { T, AKA, isYao, nextDora, counts, WIND, shanten, waits, evaluate, basePts, rank, pay, Game, ai, visible, replay, analyze, shuffle, rnd, defaultRule };
 })();
 </script>
 <script>
@@ -821,8 +868,18 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && $(
 /* ===== 部屋(ホスト側) ===== */
 let room = null, me = null; // me: 参加者側の接続
 const CPU = ['ツバメ', 'コマチ', 'ゲンさん'], myName = () => { const n = $('name').value.trim().slice(0, 8) || 'ホスト'; return n; };
-const newRoom = (solo, resume) => ({ solo, rule: { ...MJ.defaultRule, ...LS.get('rule3', {}), ...(resume ? resume.rule : {}) }, slots: resume ? resume.slots.map(s => ({ name: s.name, kind: s.kind, on: s.kind !== 'guest' })) : [{ name: myName(), kind: 'me', on: true }, ...CPU.slice(0, LS.get('rule3', {}).n === 3 ? 2 : 3).map(n => ({ name: n, kind: 'cpu', on: true }))], g: null, resume });
+const newRoom = (solo, resume) => ({ solo, kid: resume && resume.kid, kt: resume && resume.kt, kn: resume && resume.kn || 0, rule: { ...MJ.defaultRule, ...LS.get('rule3', {}), ...(resume ? resume.rule : {}) }, slots: resume ? resume.slots.map(s => ({ name: s.name, kind: s.kind, on: s.kind !== 'guest' })) : [{ name: myName(), kind: 'me', on: true }, ...CPU.slice(0, LS.get('rule3', {}).n === 3 ? 2 : 3).map(n => ({ name: n, kind: 'cpu', on: true }))], g: null, resume });
 const human = s => s.kind === 'guest' && s.on;
+let wantWatch = false;
+/* 観戦者。操作はできず、選んだ席の手牌だけを見る(部屋の設定で全員分も可) */
+function addWatch(pc, dc, m) {
+  room.watch = (room.watch || []).filter(w => w.uid !== m.uid || (w.pc.close(), false)); const w = { pc, dc, name: String(m.name || '').slice(0, 8) || '観戦', uid: String(m.uid || ''), see: 0, seen: Date.now(), on: true }; room.watch.push(w);
+  dc.onmessage = e => { let x; try { x = JSON.parse(e.data); } catch { return; } w.seen = Date.now(); if (!room) return;
+    if (x.k === 'ping') send(w, { k: 'pong' }); else if (x.k === 'see' && x.i >= 0 && x.i < room.slots.length) { w.see = x.i | 0; sync(); }
+    else if (x.k === 'sit') { const s = room.slots.find(s => s.kind === 'cpu'); if (!s) return; room.watch = room.watch.filter(y => y !== w); attach(s, pc, dc); s.uid = w.uid; s.name = w.name; sync(); } };
+  dc.onclose = () => { if (room && room.watch) { const n = room.watch.length; room.watch = room.watch.filter(y => y !== w); if (n !== room.watch.length) sync(); } };
+}
+const watchView = w => { const g = room.g, v = g.view(w.see); v.opts = null; v.tl = 0; v.wt = 1; if (room.rule.open) v.p.forEach((x, i) => { x.hand = g.p[i].hand; }); return v; };
 const send = (s, m) => { try { if (s.dc && s.dc.readyState === 'open') s.dc.send(JSON.stringify(m)); } catch { } };
 function attach(slot, pc, dc) {
   if (slot.pc && slot.pc !== pc) try { slot.pc.close(); } catch { }
@@ -838,10 +895,10 @@ function attach(slot, pc, dc) {
   dc.onclose = () => { if (slot.dc === dc && slot.on) { slot.on = false; sync(); } };
 }
 const wait_ = () => App && App.net ? 40000 : 15000; // 機内Wi-Fiは途切れやすいので長めに待つ
-setInterval(() => { if (room) for (const s of room.slots) if (human(s) && Date.now() - s.seen > wait_()) { s.on = false; sync(); } if (me && me.dc && me.dc.readyState === 'open') { try { me.dc.send('{"k":"ping"}'); } catch { } if (Date.now() - me.seen > wait_()) lost(); } }, 4000);
+setInterval(() => { if (room && room.watch) for (const w of room.watch.slice()) if (Date.now() - w.seen > wait_()) { w.pc.close(); w.dc.onclose && w.dc.onclose(); } if (room) for (const s of room.slots) if (human(s) && Date.now() - s.seen > wait_()) { s.on = false; sync(); } if (me && me.dc && me.dc.readyState === 'open') { try { me.dc.send('{"k":"ping"}'); } catch { } if (Date.now() - me.seen > wait_()) lost(); } }, 4000);
 const pub = () => room.slots.map(s => ({ name: s.name, kind: s.kind, on: s.on }));
 function sync() {
-  if (!room) return; const g = room.g;
+  if (!room) return; const g = room.g; (room.watch || []).forEach(w => send(w, g ? { k: 'view', v: watchView(w), s: pub() } : { k: 'lobby', slots: pub(), rule: room.rule, me: -1, w: 1 })); if (g) keep(g);
   if (!g) { drawLobby(); room.slots.forEach(s => human(s) && send(s, { k: 'lobby', slots: pub(), rule: room.rule, me: room.slots.indexOf(s) })); return; }
   room.slots.forEach((s, i) => { if (s.kind === 'me') paint(g.view(i), pub(), true); else if (human(s)) send(s, { k: 'view', v: g.view(i), s: pub() }); });
   room.slots.forEach((s, i) => { const o = g.opts[i]; if (!o || s.kind === 'me' || human(s) || o.bot) return; o.bot = 1; setTimeout(() => { if (room && room.g === g && g.opts[i] === o) { if (human(s)) { o.bot = 0; return; } g.act(i, MJ.ai(g.view(i)) || g.fallback(i)); } }, o.type === 'next' ? 50 : o.type === 'claim' ? 420 : 620 + Math.random() * 380); });
@@ -849,10 +906,11 @@ function sync() {
 function startGame() {
   if (!room.resume) MJ.shuffle(room.slots);
   LS.set('rule3', room.rule);
-  room.g = new MJ.Game({ rule: room.rule, resume: room.resume, later: (ms, f) => setTimeout(() => { if (room && room.g) f(); }, ms), onChange: () => { if (!room || !room.g) return; if (room.g.phase === 'deal') LS.set('save', { ...room.g.save(), slots: pub(), solo: room.solo, net: !!(App && App.net) }); if (room.g.phase === 'over') LS.del('save'); sync(); } });
+  if (!room.kid || !room.resume) { room.kid = Date.now().toString(36) + '-' + MJ.rnd(1e6).toString(36); room.kt = Date.now(); room.kn = 0; }
+  room.g = new MJ.Game({ rule: room.rule, resume: room.resume, later: (ms, f) => setTimeout(() => { if (room && room.g) f(); }, ms), onChange: () => { if (!room || !room.g) return; if (room.g.phase === 'deal') LS.set('save', { ...room.g.save(), kid: room.kid, kt: room.kt, kn: room.kn, slots: pub(), solo: room.solo, net: !!(App && App.net) }); if (room.g.phase === 'over') LS.del('save'); sync(); } });
   room.resume = null; wake(); room.g.startHand();
 }
-const RULES = [['n', '人数', [[4, '四人'], [3, '三人']]], ['len', '長さ', [[1, '東風'], [2, '半荘']]], ['aka', '赤ドラ', [[true, 'あり'], [false, 'なし']]], ['kuitan', '喰いタン', [[true, 'あり'], [false, 'なし']]], ['tobi', '0点未満で終了', [[true, 'あり'], [false, 'なし']]], ['dbl', 'ダブル役満', [[true, 'あり'], [false, 'なし']]], ['uma', 'ウマ・オカ', d => [['10-30', d.n === 3 ? '20 オカあり' : '10-30 オカあり'], ['5-15', d.n === 3 ? '15 なし' : '5-15 なし']]], ['time', '持ち時間', [[0, '無制限'], ['3+5', '3+5'], ['5+20', '5+20'], ['60+0', '60']]]];
+const RULES = [['n', '人数', [[4, '四人'], [3, '三人']]], ['len', '長さ', [[1, '東風'], [2, '半荘']]], ['aka', '赤ドラ', [[true, 'あり'], [false, 'なし']]], ['kuitan', '喰いタン', [[true, 'あり'], [false, 'なし']]], ['tobi', '0点未満で終了', [[true, 'あり'], [false, 'なし']]], ['dbl', 'ダブル役満', [[true, 'あり'], [false, 'なし']]], ['uma', 'ウマ・オカ', d => [['10-30', d.n === 3 ? '20 オカあり' : '10-30 オカあり'], ['5-15', d.n === 3 ? '15 なし' : '5-15 なし']]], ['open', '観戦者に見せる手牌', [[false, '選んだ1人'], [true, '全員']]], ['time', '持ち時間', [[0, '無制限'], ['3+5', '3+5'], ['5+20', '5+20'], ['60+0', '60']]]];
 const opt = (o, r) => typeof o === 'function' ? o(r) : o;
 function drawLobby() {
   const host = !!room, d = host ? { slots: pub(), rule: room.rule, me: 0 } : me.lobby; if (!d) return; show('lobby');
@@ -860,6 +918,8 @@ function drawLobby() {
   const no = host && App && App.net && !room.solo; $('rno').hidden = !no;
   if (no && $('rno').dataset.c !== App.code) { $('rno').dataset.c = App.code; $('rno').innerHTML = LOCAL ? `<p class="muted">友達は同じWi-Fiでこのページを開き、「部屋に入る」を押すだけです。</p><div class="qr">${qrSvg(location.origin)}</div><b>${esc(location.origin)}</b><p class="muted">このQRはいつも同じです</p>` : App.code ? `<span class="muted">部屋番号</span><strong>${App.code}</strong><p class="muted">友達は「部屋に入る」でこの番号を入れるか、下のQRをカメラで読みます。</p><div class="qr">${qrSvg(location.href.split('#')[0] + '#r=' + App.code)}</div><button class="line" id="rcp">リンクをコピー</button>` : '<p class="muted">部屋を用意しています…<br>進まないときは、ネットにつながっているか確かめてください。</p>'; if ($('rcp')) $('rcp').onclick = async () => { try { await navigator.clipboard.writeText(location.href.split('#')[0] + '#r=' + App.code); $('rcp').textContent = 'コピーしました'; } catch { $('rcp').textContent = 'コピーできませんでした'; } }; }
   $('rules').innerHTML = RULES.map(([k, n, o]) => `<div class="opt"><span>${n}</span><div class="seg">${opt(o, d.rule).map(([v, l], j) => `<button data-r="${k}" data-j="${j}" aria-pressed="${d.rule[k] === v}" ${host && !room.resume ? '' : 'disabled'}>${l}</button>`).join('')}</div></div>`).join('');
+  $('wbox').innerHTML = host ? ((room.watch || []).length ? `<p class="muted">観戦: ${room.watch.map(w => esc(w.name)).join('、')}</p>` : '') + (!App && !room.solo ? '<button class="line" id="winv" style="width:100%">観戦する人を招待</button>' : '') : d.w ? `<p class="muted">観戦で入っています。</p>${d.slots.some(s => s.kind === 'cpu') ? '<button class="line" id="wsit" style="width:100%">空いた席に座って打つ</button>' : ''}` : '';
+  if ($('winv')) $('winv').onclick = () => invite({ kind: 'watch', name: '観戦' }); if ($('wsit')) $('wsit').onclick = () => { wantWatch = false; me.dc.send('{"k":"sit"}'); };
   $('start').hidden = !host; $('start').textContent = host && room.resume ? '続きから再開する' : '対局を始める';
   const three = d.rule.n === 3, a = three ? '35,000' : '25,000', g = three ? '40,000' : '30,000';
   $('lbNote').textContent = (host ? App && !App.net && !room.solo ? '友達がアプリで「近くの部屋に入る」を押すと、空席に入ります。' : '' : '親機が対局を始めるのを待っています。') + (three ? '二〜八萬を除き、北は抜きドラ。チーなし、ツモ損。赤ドラは筒子と索子に1枚ずつ。' : '赤ドラは各色1枚。') + `${a}点持ち。` + (d.rule.uma === '10-30' ? `${g}点返しで、ウマは${three ? '1位+20、2位0、3位−20。1位にオカ15' : '1位+30、2位+10、3位−10、4位−30。1位にオカ20'}が付きます。` : `${a}点返し、オカなし。ウマは${three ? '1位+15、3位−15' : '1位+15、2位+5、3位−5、4位−15'}。`) + `1位が${g}点に届かなければ延長します。空いた席はCPUが打ち、席順は開始時に抽選します。`;
@@ -872,7 +932,7 @@ $('rules').onclick = e => { const b = e.target.closest('[data-r]'); if (!b || !r
   }
   room.rule[k] = v; sync(); };
 $('start').onclick = startGame;
-const quit = () => { if (room) room.slots.forEach(s => { if (s.off) { try { s.off.pc.close(); } catch { } } send(s, { k: 'bye' }); const p = s.pc; if (p) setTimeout(() => p.close(), 300); }); if (me && me.pc) me.pc.close(); { const a = App; if (a) setTimeout(() => { if (!room && !me) a.stop(); }, 400); } room = me = null; if (location.hash) history.replaceState(null, '', location.pathname); $('ov').classList.remove('on'); home(); };
+const quit = () => { rpStop(); if (room) [...room.slots, ...(room.watch || [])].forEach(s => { if (s.off) { try { s.off.pc.close(); } catch { } } send(s, { k: 'bye' }); const p = s.pc; if (p) setTimeout(() => p.close(), 300); }); if (me && me.pc) me.pc.close(); { const a = App; if (a) setTimeout(() => { if (!room && !me) a.stop(); }, 400); } room = me = null; if (location.hash) history.replaceState(null, '', location.pathname); $('ov').classList.remove('on'); home(); };
 $('lbBack').onclick = quit;
 function home() { show('home'); const s = LS.get('save', null); $('bResume').hidden = !s; }
 const saveName = () => LS.set('name', $('name').value.trim());
@@ -881,7 +941,8 @@ $('bSolo').onclick = () => { saveName(); room = newRoom(true); if (!$('name').va
 $('bHost').onclick = () => { saveName(); if (!canP2P) return noP2P(); if (netApp && !LOCAL) { sheet('<h2>つなぎ方を選ぶ</h2><button class="pri" data-x="hnet">ネット経由(番号で参加)</button><p class="muted">機内Wi-Fiや、離れた場所の友達とも打てます。</p><button class="line" data-x="hqr">QRで直接つなぐ</button><p class="muted">圏外でも、全員が同じWi-Fiにいれば打てます。</p>', 'how'); return; } hostNow(LOCAL); };
 const hostNow = net => { if (netApp) App = net ? netApp : null; room = newRoom(false); if (App) App.host(); sync(); };
 $('bResume').onclick = () => { const s = LS.get('save', null); if (!s) return; if (!s.solo && !canP2P) return noP2P(); if (netApp) App = s.net ? netApp : null; room = newRoom(s.solo, s); if (App && !s.solo) App.host(true); sync(); };
-$('bJoin').onclick = () => { saveName(); if (!canP2P) return noP2P(); if (netApp) App = netApp; if (App) App.browse(); else joinScan(); };
+$('bWatch').onclick = () => { $('bJoin').onclick(); wantWatch = true; };
+$('bJoin').onclick = () => { wantWatch = false; saveName(); if (!canP2P) return noP2P(); if (netApp) App = netApp; if (App) App.browse(); else joinScan(); };
 function noP2P() { sheet(`<h2>この画面では友達とつなげません</h2><p>${inClaude ? 'Claudeの中では、スマホ同士の直接通信とカメラが使えません。友達と打つには、このアプリのファイルをWebに置いて、SafariやChromeで開いてください。ここではCPUと打てます。' : 'このブラウザは端末同士の直接通信(WebRTC)に対応していません。SafariかChromeで開いてください。'}</p><button class="pri" data-x="close">閉じる</button>`); }
 
 /* ===== iPhoneアプリ版: 近くのiPhoneと直接つなぐ(QR不要) ===== */
@@ -897,7 +958,7 @@ const mkApp = (post, net) => {
   function arrive(l) {
     l.onmessage = e => {
       let m; try { m = JSON.parse(e.data); } catch { return; } if (m.k !== 'hi' || !room) return;
-      const name = String(m.name || '').slice(0, 8) || '友達', s = seatFor(m, name); if (!s) { l.send('{"k":"bye","full":1}'); setTimeout(() => l.close(), 800); return; }
+      const name = String(m.name || '').slice(0, 8) || '友達', s = m.w && !room.slots.some(x => x.uid && x.uid === m.uid) ? null : seatFor(m, name); if (!s && (room.watch || []).length < 4) { addWatch(l, l, m); beep(660, .15); sync(); return; } if (!s) { l.send('{"k":"bye","full":1}'); setTimeout(() => l.close(), 800); return; }
       attach(s, l, l); s.uid = String(m.uid || ''); s.name = name; beep(660, .15); sync();
     };
   }
@@ -970,6 +1031,7 @@ const mkRelay = emit => {
 let App = NAT ? mkApp(m => NAT.postMessage(m), false) : null;
 const netApp = !NAT && RELAY && !inClaude ? mkApp(mkRelay(m => setTimeout(() => window.__mj(m), 0)), true) : null;
 if (netApp) $('bJoin').textContent = '部屋に入る';
+$('bWatch').hidden = !(netApp || NAT);
 
 /* ===== QRで接続 ===== */
 let cam = null, scanT = 0, jsqr = null, flow = 0;
@@ -996,7 +1058,7 @@ let far = false, wasGame = false;
 const leaveLink = () => { flow++; stopCam(); if (pend) { try { pend.pc.close(); } catch { } pend = null; } };
 let pend = null;
 async function invite(slot, fresh) {
-  leaveLink(); if (fresh && slot.off) { try { slot.off.pc.close(); } catch { } slot.off = null; } const f = ++flow; show('link'); msg(''); $('lkT').textContent = slot.kind === 'guest' ? slot.name + 'を再接続' : '友達を招待'; $('lkBody').innerHTML = '<p class="muted">カメラの許可を確認しています…</p>';
+  leaveLink(); if (fresh && slot.off) { try { slot.off.pc.close(); } catch { } slot.off = null; } const f = ++flow; show('link'); msg(''); $('lkT').textContent = slot.kind === 'guest' ? slot.name + 'を再接続' : slot.kind === 'watch' ? '観戦に招待' : '友達を招待'; $('lkBody').innerHTML = '<p class="muted">カメラの許可を確認しています…</p>';
   await openCam(); if (f !== flow) return;
   const o = slot.off || await Net.offer(far); if (f !== flow) { if (o !== slot.off) o.pc.close(); return; } slot.off = o;
   const url = location.href.split('#')[0] + '#j=' + o.code;
@@ -1010,7 +1072,8 @@ async function invite(slot, fresh) {
     try { await o.pc.setRemoteDescription(p.sdp); } catch { used = false; msg('コードを読めませんでした。もう一度試してください。'); return false; }
     setTimeout(() => { if (f === flow && o.dc.readyState !== 'open') { msg('まだつながりません。全員が同じWi-Fiかテザリングに入っているか確認し、「新しいQRを出す」からやり直してください。'); } }, 25000);
   };
-  o.dc.onopen = () => { slot.off = null; if (!room) { o.pc.close(); return; } const nw = slot.kind !== 'guest'; attach(slot, o.pc, o.dc); if (nw) slot.name = '友達'; if (f === flow) { flow++; stopCam(); beep(660, .15); show(room.g ? 'game' : 'lobby'); } sync(); };
+  o.dc.onopen = () => { slot.off = null; if (!room) { o.pc.close(); return; } if (slot.kind === 'watch') { addWatch(o.pc, o.dc, { name: '観戦', uid: Math.random() + '' }); const w = room.watch[room.watch.length - 1], f0 = o.dc.onmessage; o.dc.onmessage = e => { try { const m = JSON.parse(e.data); if (m.k === 'hi') { w.name = String(m.name || '').slice(0, 8) || '観戦'; sync(); return; } } catch { } f0(e); }; if (f === flow) { flow++; stopCam(); beep(660, .15); show(room.g ? 'game' : 'lobby'); } sync(); return; }
+    const nw = slot.kind !== 'guest'; attach(slot, o.pc, o.dc); if (nw) slot.name = '友達'; if (f === flow) { flow++; stopCam(); beep(660, .15); show(room.g ? 'game' : 'lobby'); } sync(); };
   $('cp').onclick = () => copy(url); $('go').onclick = () => { const p = Net.parse($('ptx').value); if (p && p.kind === 'A') got(p); else msg('コードが正しくありません。'); }; scan('A', got);
 }
 async function joinScan() {
@@ -1021,9 +1084,9 @@ async function joinScan() {
 }
 function asGuest(pc, dc) {
   me = { pc, dc, seen: Date.now(), lobby: null };
-  dc.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch { return; } if (!me || me.dc !== dc) return; me.seen = Date.now(); if (m.k === 'lobby') { me.lobby = m; V = null; $('ov').classList.remove('on'); drawLobby(); } else if (m.k === 'view') { wake(); if (!$('game').classList.contains('on')) show('game'); paint(m.v, m.s, false); } else if (m.k === 'say') shout(m.s | 0, m.i | 0); else if (m.k === 'bye') { me = null; V = null; if (App) App.stop(); home(); sheet(`<h2>${m.full ? '満席です' : '親機が部屋を閉じました'}</h2><button class="pri" data-x="close">閉じる</button>`); } };
+  dc.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch { return; } if (!me || me.dc !== dc) return; me.seen = Date.now(); if (m.k === 'kf') { keepMsg(m, me.seat ?? -1); return; } if (m.k === 'view') me.seat = m.v.wt ? -1 : m.v.seat; if (m.k === 'lobby') { me.lobby = m; V = null; $('ov').classList.remove('on'); drawLobby(); } else if (m.k === 'view') { wake(); if (!$('game').classList.contains('on')) show('game'); paint(m.v, m.s, false); } else if (m.k === 'say') shout(m.s | 0, m.i | 0); else if (m.k === 'bye') { me = null; V = null; if (App) App.stop(); home(); sheet(`<h2>${m.full ? '満席です' : '親機が部屋を閉じました'}</h2><button class="pri" data-x="close">閉じる</button>`); } };
   dc.onclose = () => { if (me && me.dc === dc) lost(); };
-  dc.send(JSON.stringify({ k: 'hi', name: $('name').value.trim() || '友達', uid }));
+  dc.send(JSON.stringify({ k: 'hi', name: $('name').value.trim() || '友達', uid, w: wantWatch ? 1 : 0 }));
 }
 async function joinWith(p) {
   const c0 = cam; cam = null; leaveLink(); cam = c0; const f = ++flow; show('link'); msg(''); $('lkT').textContent = '部屋に入る'; $('lkBody').innerHTML = '<p class="muted">返事のQRを作っています…</p>';
@@ -1044,6 +1107,58 @@ flow++; beep(660, .15); history.replaceState(null, '', location.pathname + locat
 function lost() { me = null; V = null; if (App) { App.again(); return; } home(); sheet('<h2>接続が切れました</h2><p>あなたの席はCPUが代わりに打っています。親機のメニューから「再接続」のQRを出してもらえば、同じ席に戻れます。</p><button class="pri" data-x="rejoin">QRを読む</button><button class="line" data-x="close">閉じる</button>'); }
 $('lkBack').onclick = () => { leaveLink(); if (room) { show(room.g ? 'game' : 'lobby'); if (room.g) draw(); } else quit(); };
 
+/* ===== 牌譜: 保存・再生・振り返り ===== */
+const KMAX = 40, kIdx = () => LS.get('kx', []);
+function kPut(k, v) { for (let n = 0; n < 12; n++) { try { localStorage.setItem('jt.' + k, JSON.stringify(v)); return true; } catch { const x = kIdx(), o = x.pop(); if (!o) return false; LS.del('k.' + o.id); LS.set('kx', x); } } return false; }
+function keepMsg(m, seat) {
+  if (typeof m.id !== 'string' || !/^[\w-]{4,40}$/.test(m.id)) return; const k = LS.get('k.' + m.id, null) || { id: m.id, t: m.t, names: m.names, rule: m.rule, me: seat, hands: [], over: null };
+  if (m.h) k.hands[m.i] = m.h; if (m.over) k.over = m.over; if (seat >= 0) k.me = seat; if (!kPut('k.' + m.id, k)) return;
+  const x = kIdx().filter(o => o.id !== m.id); x.unshift({ id: k.id, t: k.t, names: k.names, over: k.over, n: k.hands.filter(Boolean).length }); while (x.length > KMAX) LS.del('k.' + x.pop().id); LS.set('kx', x);
+}
+/* 親機: 局が終わるたびに全員へ配る(対局中には送らない) */
+function keep(g) {
+  const out = m => { keepMsg(m, room.slots.findIndex(s => s.kind === 'me')); const w = { k: 'kf', ...m }; room.slots.forEach(s => human(s) && send(s, w)); (room.watch || []).forEach(s => send(s, w)); };
+  const base = () => ({ id: room.kid, t: room.kt, names: room.slots.map(s => s.name), rule: room.rule });
+  if (g.phase === 'result' && g.log && g.log.r && !g.log.sent) { g.log.sent = 1; const { sent, ...h } = g.log; out({ ...base(), i: room.kn++, h: JSON.parse(JSON.stringify(h)) }); }
+  if (g.phase === 'over' && !g.overSent) { g.overSent = 1; out({ ...base(), over: g.over }); }
+}
+let R = null, rpT = 0;
+const rpStop = () => { clearInterval(rpT); rpT = 0; R = null; if (document.body.classList.contains('rp')) { document.body.classList.remove('rp'); fit(); } };
+function kifuList() {
+  rpStop(); V = null; $('ov').classList.remove('on'); sheetKey = ''; show('kifu'); const x = kIdx(), dt = t => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  $('klist').innerHTML = x.length ? x.map(o => `<div class="kg"><button data-k="${esc(o.id)}"><b>${dt(o.t)}</b> <span class="muted">${o.names.length === 3 ? '三人' : '四人'}・${o.n}局${o.over ? '' : '・途中まで'}</span><br>${o.over ? o.over.map((p, i) => `${i + 1}位 ${esc(o.names[p.seat])} <span class="${p.pt >= 0 ? '' : 'muted'}">${p.pt > 0 ? '+' : ''}${p.pt}</span>`).join('　') : o.names.map(esc).join('、')}</button><button class="line" data-del="${esc(o.id)}" aria-label="削除">消す</button></div>`).join('') : '<p class="muted">まだ牌譜がありません。対局すると、1局ごとに自動で残ります。</p>';
+}
+$('klist').onclick = e => { const d = e.target.closest('[data-del]'), b = e.target.closest('[data-k]'); if (d) { if (d.dataset.ok) { LS.del('k.' + d.dataset.del); LS.set('kx', kIdx().filter(o => o.id !== d.dataset.del)); kifuList(); } else { d.dataset.ok = 1; d.textContent = '本当に消す'; } } else if (b) kifuOpen(b.dataset.k); };
+$('bKifu').onclick = kifuList; $('kBack').onclick = () => home();
+function kifuOpen(id) { const k = LS.get('k.' + id, null); if (!k) return; k.hands = k.hands.filter(Boolean); if (!k.hands.length) return; R = { k, hi: 0, i: 0, steps: [], seat: k.me >= 0 ? k.me : 0, open: true, rev: true }; document.body.classList.add('rp'); show('game'); fit(); rpHand(0); }
+const hName = h => `${WIND[h.w]}${h.k + 1}局${h.h ? ' ' + h.h + '本場' : ''}`;
+function rpHand(i, at = 0) { R.hi = i; R.steps = MJ.replay(R.k.hands[i], R.k.rule); R.i = 0; R.hide = false; rpGo(at < 0 ? R.steps.length - 1 : at); }
+function rpGo(i, voice) {
+  if (!R) return; R.i = Math.max(0, Math.min(R.steps.length - 1, i)); R.hide = false; if (R.i === R.steps.length - 1) { clearInterval(rpT); rpT = 0; } if (sheetKey !== 'rev') { $('ov').classList.remove('on'); sheetKey = ''; } rpShow();
+  const l = V.last, w = { pon: 'ポン', chi: 'チー', kan: 'カン', riichi: 'リーチ', ron: 'ロン', tsumo: 'ツモ', kita: '北' }[l.t]; if (voice) { if (w) say(l.seat, w); beep(w ? 520 : 270, w ? .2 : .06, 'triangle', .08); }
+}
+const rpView = (st, seat) => { const h = R.k.hands[R.hi], q = st.p[seat]; return { rp: 1, seat, rule: R.k.rule, score: st.score, wind: h.w, kyoku: h.k, honba: h.h, sticks: st.sticks, dealer: h.d, left: st.left, dora: h.dora.slice(0, st.shown), turn: st.turn, phase: 'act', hand: q.hand, drawn: q.drawn, opts: null, last: st.last, tl: 0, fur: false, result: null, over: null, p: st.p.map(x => ({ n: x.hand.length, d: x.drawn !== null, melds: x.melds, pond: x.pond, riichi: x.riichi, nuki: x.nuki, hand: x.hand, dr: x.drawn })) }; };
+function rpShow() {
+  const st = R.steps[R.i]; V = rpView(st, R.seat); S = R.k.names.map(n => ({ name: n, kind: 'guest', on: true })); isHost = false; useAka = R.k.rule.aka; R.an = null;
+  if (R.rev && V.hand.length % 3 === 2 && !V.p[V.seat].riichi) { const nx = R.steps[R.i + 1], a = MJ.analyze(V); R.an = { a, cut: nx && nx.last.seat === R.seat && (nx.last.t === 'discard' || nx.last.t === 'riichi') ? nx.last.id : -1 }; }
+  if (!R.open) V.p.forEach(x => { delete x.hand; }); if (st.end && !R.hide) { V.phase = 'result'; V.result = R.k.hands[R.hi].r; } draw();
+}
+const far_ = s => s === 0 ? '聴牌' : s === -1 ? '和了形' : s + '向聴';
+/* この局の、選んだ席の打牌をまとめて採点する */
+function rpReview() {
+  const L = []; let all = 0, hit = 0, turn = 0;
+  R.steps.forEach((st, i) => { const nx = R.steps[i + 1]; if (!nx || nx.last.seat !== R.seat || nx.last.t !== 'discard' && nx.last.t !== 'riichi') return; turn++; if (st.p[R.seat].riichi) return; const v = rpView(st, R.seat), a = MJ.analyze(v), me = a.find(x => x.t === T(nx.last.id)), b = a[0]; if (!me || !b) return; all++; if (me.s === b.s && me.n === b.n) { hit++; return; } L.push({ i, turn, me, b, th: v.p.some((x, s) => s !== R.seat && x.riichi) }); });
+  const big = L.filter(x => x.me.s > x.b.s || x.b.n - x.me.n >= 4);
+  sheet(`<h2>${esc(S[R.seat].name)}の振り返り</h2><p class="muted">${hName(R.k.hands[R.hi])}　受け入れ最多の牌を切ったのは ${all}回中 ${hit}回</p>${big.map(x => `<button class="line rv" data-x="rvj" data-i="${x.i}"><span>${x.turn}巡目${x.th ? '<br><small>リーチを受けて</small>' : ''}</span><span>${face(x.me.t)} ${x.me.s > x.b.s ? far_(x.me.s) : x.me.n + '枚'}</span><span>→</span><span>${face(x.b.t)} ${x.me.s > x.b.s ? far_(x.b.s) : x.b.n + '枚'}</span></button>`).join('') || '<p>大きな差のある打牌はありませんでした。</p>'}<p class="muted">左が実際に切った牌、右が受け入れが一番多く残る牌です。打点や守りは考えていないので、違っていても間違いとは限りません。</p><button class="pri" data-x="close">閉じる</button>`, 'rev');
+}
+function rpKey(x) {
+  if (!R) return; const n = R.k.hands.length;
+  if (x === 'n') rpGo(R.i + 1, 1); else if (x === 'p') rpGo(R.i - 1); else if (x === 'nh') { if (R.hi < n - 1) rpHand(R.hi + 1); } else if (x === 'ph') { if (R.i > 0) rpGo(0); else if (R.hi) rpHand(R.hi - 1); }
+  else if (x === 'pl') { if (rpT) { clearInterval(rpT); rpT = 0; rpShow(); } else { if (R.i === R.steps.length - 1) rpGo(0); rpT = setInterval(() => rpGo(R.i + 1, 1), 850); rpShow(); } }
+  else if (x === 'st') { R.seat = (R.seat + 1) % V.p.length; R.hide = true; rpShow(); } else if (x === 'op') { R.open = !R.open; R.hide = true; rpShow(); } else if (x === 'an') { R.rev = !R.rev; R.hide = true; rpShow(); }
+}
+addEventListener('keydown', e => { if (R && !$('ov').classList.contains('on')) { const k = { ArrowRight: 'n', ArrowLeft: 'p', ArrowDown: 'nh', ArrowUp: 'ph', ' ': 'pl' }[e.key]; if (k) { e.preventDefault(); rpKey(k); } } });
+
 /* ===== 対局画面 ===== */
 let V = null, S = [], sel = null, mode = null, dueAt = 0, lastEv = 0, evShown = 0, sentKey = '', isHost = false, optKey = '';
 const act = x => { if (!V) return; sel = null; mode = null; const n = V.last.n; if (room) room.g.act(V.seat, x); else if (me && me.dc) { try { me.dc.send(JSON.stringify({ k: 'act', x, n })); } catch { } V.opts = null; draw(); } };
@@ -1054,7 +1169,7 @@ function fit() {
   const w = innerWidth, h0 = innerHeight, q = getComputedStyle($('insets')), n = k => parseFloat(q['padding' + k]) || 0, st = (k, v) => document.documentElement.style.setProperty(k, v + 'px');
   const rot = h0 > w && rotOn && matchMedia('(pointer:coarse)').matches, land = rot || w > h0, W = rot ? h0 : w, H = rot ? w : h0; document.body.classList.toggle('rot', rot); document.body.classList.toggle('land', land);
   const [sl, sr, t, b] = rot ? [n('Top'), n('Bottom'), n('Right'), n('Left')] : [n('Left'), n('Right'), n('Top'), n('Bottom')]; let s, h;
-  if (land) { h = Math.min((W - sl - sr - 46) / 14.35, H * .135); const hz = h * 1.36 + 16 + b * .6; st('--hz', hz); s = Math.min((H - hz) * 1.33, (W - sl - sr) * .66); st('--cy', t * .5 + (H - hz) * .5); }
+  if (land) { const rp = document.body.classList.contains('rp'); h = Math.min((W - sl - sr - 46) / 14.35, H * .135) * (rp ? .78 : 1); const hz = h * 1.36 + 16 + b * .6 + (rp ? 62 : 0); st('--hz', hz); s = Math.min((H - hz) * 1.33, (W - sl - sr) * .66); st('--cy', t * .5 + (H - hz) * .5); }
   else { h = Math.min(56, (Math.min(W, 560) - 12) / 7 - 3, H * .083); s = Math.min(W, 760, H - 46 - 56 - h * 2.72 - 44); }
   st('--W', W); st('--HH', H); st('--sl', sl); st('--sr', sr); st('--st', t); st('--sbb', b * .6); st('--S', Math.floor(s)); st('--H', Math.floor(h));
 }
@@ -1071,7 +1186,7 @@ function paint(v, s, host) {
     else if (t === 'draw' && v.last.seat === v.seat) beep(420, .05, 'sine', .08);
   }
   dueAt = v.tl ? Date.now() + v.tl : 0; if (v.last.t === 'deal' && auto.giri) { auto.giri = false; drawAuto(); }
-  draw(); const x = autoMove(v); if (x) setTimeout(() => { if (V === v && v.opts) act(x); }, 260);
+  document.body.classList.toggle('wt', !!v.wt); draw(); const x = autoMove(v); if (x) setTimeout(() => { if (V === v && v.opts) act(x); }, 260);
 }
 const auto = { win: false, call: false, giri: false };
 function autoMove(v) { const o = v.opts; if (!o) return null; if (o.type === 'claim') return o.ron ? auto.win ? { a: 'ron' } : null : auto.call ? { a: 'pass' } : null; if (o.type === 'act') { if (o.tsumo) return auto.win ? { a: 'tsumo' } : null; if (auto.giri && v.drawn !== null && !o.riichi && !o.ankan && !o.kakan && !('kita' in o)) return { a: 'discard', id: v.drawn }; } return null; }
@@ -1100,7 +1215,7 @@ function draw() {
     const r = place(s), p = v.p[s], rows = [[], [], []];
     p.pond.forEach((d, i) => { const now = i === p.pond.length - 1 && v.last.seat === s && (v.last.t === 'discard' || v.last.t === 'riichi'); const c = [d.giri ? 'giri' : '', d.called ? 'gone' : '', T(d.id) === hot || now && v.opts && v.opts.type === 'claim' ? 'hl' : '', now && evShown !== v.last.n ? 'new' : ''].join(' '); rows[Math.min(2, i / 6 | 0)].push(d.riichi ? `<span class="sw">${tile(d.id, c)}</span>` : tile(d.id, c)); });
     const wind = (s - v.dealer + v.p.length) % v.p.length, now = v.turn === s && v.phase !== 'result' && v.phase !== 'end' && v.phase !== 'over';
-    h += `<div class="sd s${r} ${r ? '' : 'me'} ${r === 2 ? 'up' : ''}" style="transform:rotate(${-90 * r}deg)"><div class="pond">${rows.map(x => `<div>${x.join('')}</div>`).join('')}</div><div class="wall">${r ? back.repeat(p.n - (p.d ? 1 : 0)) + (p.d ? `<span class="g">${back}</span>` : '') : ''}${p.melds.map(m => meldHtml(m, s)).join('')}</div></div>`;
+    h += `<div class="sd s${r} ${r ? '' : 'me'} ${r === 2 ? 'up' : ''}" style="transform:rotate(${-90 * r}deg)"><div class="pond">${rows.map(x => `<div>${x.join('')}</div>`).join('')}</div><div class="wall">${r ? p.hand ? p.hand.map(i => i === p.dr ? `<span class="g">${tile(i)}</span>` : tile(i)).join('') : back.repeat(p.n - (p.d ? 1 : 0)) + (p.d ? `<span class="g">${back}</span>` : '') : ''}${p.melds.map(m => meldHtml(m, s)).join('')}</div></div>`;
     h += `<div class="nm n${r}">${esc(S[s].name)}<small>${S[s].kind === 'guest' && !S[s].on ? '代打ち中' : S[s].kind === 'cpu' && !p.nuki ? 'CPU' : ''}</small>${p.nuki ? `<em class="nk">北×${p.nuki}</em>` : ''}</div>`;
     N += `<div class="pl p${r} ${now ? 'now' : ''}"><i style="background:${['#a8432f', '#2f6f9f', '#7a5a9e', '#2f7d55'][s]}">${esc([...S[s].name][0] || '友')}</i><span>${esc(S[s].name)}</span>${S[s].kind === 'guest' && !S[s].on ? '<span>代打ち中</span>' : ''}${p.nuki ? `<em class="nk">北×${p.nuki}</em>` : ''}</div>`;
     p._sc = `<div class="sd ${r === 2 ? 'up' : ''}" style="transform:rotate(${-90 * r}deg)">${p.riichi ? '<div class="bou"></div>' : ''}<div class="sc ${wind ? '' : 'dl'} ${now ? 'now' : ''}"><b>${WIND[wind]}</b>${v.score[s]}</div></div>`;
@@ -1113,11 +1228,20 @@ function draw() {
 }
 const okTiles = () => { const o = V.opts; return o && o.type === 'act' ? mode === 'riichi' ? o.riichi : o.discards : null; };
 function drawHand() {
+  const an = R && R.an, top = an && an.a[0], bad = i => { if (!an) return ''; const x = an.a.find(x => x.t === T(i)), c = i === an.cut ? ' cut' : ''; return x ? `<u class="ub${x.s === top.s && x.n === top.n ? ' best' : ''}${c}">${x.s > top.s ? '−' : x.n}</u>` : ''; };
   const v = V, ok = okTiles(), ids = v.hand.filter(i => i !== v.drawn); if (v.drawn !== null) ids.push(v.drawn);
-  $('hand').innerHTML = ids.map(i => `<button data-t="${i}" aria-label="${NM(T(i))}" class="${i === sel ? 'sel' : ''} ${i === v.drawn ? 'dr' : ''}">${tile(i, ok && !ok.includes(i) ? 'dim' : '')}</button>`).join('');
+  $('hand').innerHTML = ids.map(i => `<button data-t="${i}" aria-label="${NM(T(i))}" class="${i === sel ? 'sel' : ''} ${i === v.drawn ? 'dr' : ''}">${tile(i, ok && !ok.includes(i) ? 'dim' : '')}${bad(i)}</button>`).join('');
 }
 function waitsHtml(c, melds, lead) { const w = MJ.waits(c, melds); if (!w.length) return ''; const vis = MJ.visible(V); return `<div class="wt">${lead}${w.map(t => `<span>${face(t)}<em>${Math.max(0, 4 - vis[t])}枚</em></span>`).join('')}</div>`; }
 function drawActs() {
+  $('acts').classList.toggle('rpb', !!(V.rp || V.wt));
+  if (V.rp) {
+    const a = R.an, b = (l, x, c = '', t = '') => `<button class="${c}" data-rp="${x}" aria-label="${t || l}">${l}</button>`; let h = '';
+    if (a && a.a.length) { const top = a.a[0], c = a.cut >= 0 ? a.a.find(x => x.t === T(a.cut)) : null, f = x => `${face(x.t)}切り ${far_(x.s)}・${x.n}枚`; h = `<div class="wt">${c ? `<span>実際 ${f(c)}</span>` : ''}${!c || c.t !== top.t && (c.s > top.s || c.n < top.n) ? `<span><em>最多 ${f(top)}</em></span>` : '<span><em>受け入れ最多</em></span>'}${a.a.some(x => x.dg) && c ? `<span>${c.dg === 0 ? '現物' : c.dg < 4 ? '比較的安全' : c.dg < 8 ? 'やや危険' : '危険'}</span>` : ''}</div>`; }
+    else { const q = V.p[V.seat]; h = V.hand.length % 3 === 1 ? waitsHtml(MJ.counts(V.hand), q.melds, '待ち') : ''; }
+    $('acts').innerHTML = `${h}<div class="rps"><span class="muted">${hName(R.k.hands[R.hi])} ${R.i}/${R.steps.length - 1}</span>${b('⏮', 'ph', '', '前の局')}${b('◀', 'p', '', '1手戻る')}${b(rpT ? '❚❚' : '▶▶', 'pl', '', rpT ? '止める' : '自動で進める')}${b('▶', 'n', 'pri', '1手進む')}${b('⏭', 'nh', '', '次の局')}${b('視点', 'st')}${b('手牌', 'op', R.open ? 'onb' : '', '全員の手牌を開く')}${b('分析', 'an', R.rev ? 'onb' : '')}${b('振り返り', 'rv')}</div>`; return;
+  }
+  if (V.wt) { $('acts').innerHTML = `${V.hand.length % 3 === 1 ? waitsHtml(MJ.counts(V.hand), V.p[V.seat].melds, '待ち') : ''}<div class="rps"><span class="muted">観戦中 ${esc(S[V.seat].name)}</span><button data-see="${(V.seat + 1) % V.p.length}">次の人を見る</button></div>`; return; }
   const v = V, o = v.opts, A = [], q = v.p[v.seat]; let h = '';
   const b = (l, x, c = '') => A.push(`<button class="${c}" data-a='${JSON.stringify(x)}'>${l}</button>`);
   if (o && o.type === 'act') {
@@ -1139,7 +1263,7 @@ function drawActs() {
   }
   $('acts').innerHTML = h + A.join('');
 }
-$('acts').onclick = e => { const b = e.target.closest('[data-a]'); if (!b) return; const x = JSON.parse(b.dataset.a); if ('m' in x) { mode = x.m; sel = null; draw(); } else act(x); };
+$('acts').onclick = e => { const p = e.target.closest('[data-rp]'), w = e.target.closest('[data-see]'); if (p) { if (p.dataset.rp === 'rv') rpReview(); else rpKey(p.dataset.rp); return; } if (w && me) { me.dc.send(JSON.stringify({ k: 'see', i: +w.dataset.see })); return; } const b = e.target.closest('[data-a]'); if (!b) return; const x = JSON.parse(b.dataset.a); if ('m' in x) { mode = x.m; sel = null; draw(); } else act(x); };
 $('hand').onclick = e => {
   const b = e.target.closest('[data-t]'); if (!b) return; const id = +b.dataset.t, ok = okTiles();
   if (ok && ok.includes(id) && (sel === id || !tap2)) { act({ a: mode === 'riichi' ? 'riichi' : 'discard', id }); return; }
@@ -1157,25 +1281,26 @@ function drawEnd() {
     sheet(`<h2>${esc(S[v.over[0].seat].name)}の勝ち</h2><div class="res">${v.over.map((o, i) => `<span>${i + 1}位 ${esc(S[o.seat].name)}</span><span>${o.score.toLocaleString()}</span><span class="${cls(o.pt)}">${o.pt > 0 ? '+' : o.pt < 0 ? '−' : ''}${Math.abs(o.pt).toFixed(1)}</span>`).join('')}</div>${isHost ? '<button class="pri" data-x="again">同じメンバーでもう一局</button><button class="line" data-x="quit">終わる</button>' : '<p class="muted">親機の操作を待っています</p><button class="line" data-x="quit">部屋を出る</button>'}`, 'over'); return;
   }
   if (v.phase !== 'result' || !v.result) { if (/^r|over/.test(sheetKey) && $('ov').classList.contains('on')) { $('ov').classList.remove('on'); sheetKey = ''; } return; }
-  const r = v.result, key = 'r' + v.last.n + (v.opts ? 'a' : 'b'); if (sheetKey === key) return; let h = '';
+  const r = v.result, key = 'r' + v.last.n + (v.rp ? 'p' + R.hi : v.opts ? 'a' : 'b'); if (sheetKey === key) return; let h = '';
   const dl = () => `<div class="res">${v.p.map((_, i) => (v.seat + i) % v.p.length).map(s => `<span>${esc(S[s].name)}</span><span>${r.after[s].toLocaleString()}</span><span class="${cls(r.delta[s])}">${sg(r.delta[s])}</span>`).join('')}</div>`;
   if (r.type === 'win') {
     h = r.wins.map(w => `<h2>${esc(S[w.seat].name)} ${w.tsumo ? 'ツモ' : 'ロン'}</h2><span class="muted">${w.tsumo ? '' : esc(S[w.from].name) + 'から'}${w.pao >= 0 ? ' 責任払い ' + esc(S[w.pao].name) : ''}</span>${handHtml(w.hand, w.melds, w.seat, w.tile)}<ul class="yk">${w.yaku.map(y => `<li><span>${y[0]}</span><span>${w.ym ? (y[1] > 1 ? 'ダブル役満' : '役満') : y[1] + '翻'}</span></li>`).join('')}</ul><div class="pt"><small>${w.ym ? '' : w.fu + '符' + w.han + '翻 '}${w.rank}</small>${w.each ? w.each.length > 1 ? w.each[0].toLocaleString() + '・' + w.each[1].toLocaleString() : w.each[0].toLocaleString() + 'オール' : w.pts.toLocaleString()}</div>`).join('') + `<div class="dr2"><span>ドラ表示 ${r.dora.map(i => tile(i)).join('')}</span>${r.ura ? `<span>裏 ${r.ura.map(i => tile(i)).join('')}</span>` : ''}</div>`;
   } else h = `<h2>${esc(r.why)}</h2>${r.type === 'draw' && r.nag.length ? `<p>${r.nag.map(s => esc(S[s].name)).join('、')}</p>` : ''}${r.show.map(x => `<div style="margin-top:12px"><b>${esc(S[x.seat].name)}</b> <span class="muted">${x.waits ? '聴牌 待ち ' + x.waits.map(NM).join('・') : ''}</span>${handHtml(x.hand, x.melds, x.seat)}</div>`).join('') || (r.type === 'draw' ? '<p class="muted">全員ノーテン</p>' : '')}`;
-  sheet('<div class="g2"><div>' + h + '</div><div>' + dl() + (v.opts ? `<button class="pri" data-x="ok">${r.final ? '最終結果へ' : '次の局へ'}</button>` : '<p class="muted" style="text-align:center">ほかの人を待っています</p>') + '</div></div>', key);
+  sheet('<div class="g2"><div>' + h + '</div><div>' + dl() + (v.rp ? `${R.hi < R.k.hands.length - 1 ? '<button class="pri" data-x="rpn">次の局を見る</button>' : ''}<button class="line" data-x="rpc">閉じて場を見る</button>` : v.opts ? `<button class="pri" data-x="ok">${r.final ? '最終結果へ' : '次の局へ'}</button>` : '<p class="muted" style="text-align:center">ほかの人を待っています</p>') + '</div></div>', key);
 }
 function menu() {
   const inv = isHost && !App && room && !room.solo ? S.map((s, i) => s.kind !== 'me' ? `<div class="opt"><span>${esc(s.name)} <span class="muted">${s.kind === 'cpu' ? 'CPU' : s.on ? '接続中' : '切断中'}</span></span><button data-x="inv" data-i="${i}">${s.kind === 'cpu' ? '招待' : '再接続'}</button></div>` : '').join('') : '';
   const tg = (k, l, v) => `<div class="opt"><span>${l}</span><button class="${v ? 'pri' : 'line'}" data-x="${k}">${v ? 'オン' : 'オフ'}</button></div>`;
   sheet(`<h2>メニュー</h2>${inv}${tg('snd', '音', snd)}${tg('tap2', '2回タップで切る', tap2)}${tg('rot', '縦持ちでも横画面にする', rotOn)}<div class="opt"><span>卓の色</span><div class="seg">${CLOTH.map((c, i) => `<button data-x="cl" data-i="${i}" aria-pressed="${cloth === i}">${c[0]}</button>`).join('')}</div></div><button class="pri" data-x="close">対局に戻る</button><button class="line" data-x="quit">${isHost ? '対局をやめる(続きは保存)' : '部屋を出る'}</button>`, 'menu');
 }
-$('gm').onclick = menu;
+$('gm').onclick = () => V && V.rp ? kifuList() : menu();
 $('sheet').onclick = e => {
-  const b = e.target.closest('[data-x]'); if (!b) return; const x = b.dataset.x, close = () => { $('ov').classList.remove('on'); sheetKey = ''; if (V && $('game').classList.contains('on')) drawEnd(); };
+  const b = e.target.closest('[data-x]'); if (!b) return; const x = b.dataset.x, close = () => { $('ov').classList.remove('on'); sheetKey = ''; if (V && !V.rp && $('game').classList.contains('on')) drawEnd(); };
   if (x === 'close') close(); else if (x === 'ok') { b.disabled = true; act({ a: 'ok' }); } else if (x === 'quit') { V = null; quit(); }
   else if (x === 'snd') { snd = !snd; LS.set('snd', snd); menu(); } else if (x === 'tap2') { tap2 = !tap2; LS.set('tap2', tap2); menu(); }
   else if (x === 'rot') { rotOn = !rotOn; LS.set('rot', rotOn); fit(); menu(); } else if (x === 'cl') { cloth = +b.dataset.i; LS.set('cloth', cloth); dye(); menu(); }
   else if (x === 'stp') { const i = +b.dataset.i; close(); if (room) relay(V.seat, i); else if (me) me.dc.send(JSON.stringify({ k: 'say', i })); }
+  else if (x === 'rpn') rpHand(R.hi + 1); else if (x === 'rpc') { R.hide = true; $('ov').classList.remove('on'); sheetKey = ''; rpShow(); } else if (x === 'rvj') { $('ov').classList.remove('on'); sheetKey = ''; R.rev = true; rpGo(+b.dataset.i); }
   else if (x === 'hnet' || x === 'hqr') { $('ov').classList.remove('on'); sheetKey = ''; hostNow(x === 'hnet'); }
   else if (x === 'inv') { const s = room.slots[+b.dataset.i]; $('ov').classList.remove('on'); sheetKey = ''; invite(s); } else if (x === 'rejoin') { $('ov').classList.remove('on'); joinScan(); }
   else if (x === 'again') { $('ov').classList.remove('on'); sheetKey = ''; startGame(); }
