@@ -192,7 +192,7 @@ details summary{min-height:44px;display:flex;align-items:center;color:var(--soft
 .rp #auto,.rp #stamp,.wt #auto,.rp #sec{display:none!important}
 #hand button{position:relative}.ub{position:absolute;left:50%;top:-7px;transform:translateX(-50%);min-width:26px;padding:0 4px;border-radius:9px;background:#0b2f2b;color:#dbece6;font:700 13px/18px system-ui;text-align:center;text-decoration:none;box-shadow:0 0 0 1.5px #fdf6e2;z-index:2}.ub.best{background:var(--back);color:#2a1700}.ub.cut{box-shadow:0 0 0 2.5px var(--red)}
 #acts.rpb{flex-direction:column;gap:5px;flex-wrap:nowrap;width:100%}.rps{display:flex;gap:5px;align-items:center;justify-content:center;flex-wrap:wrap}
-#acts .rps button,.land #acts .rps button:not(.ch){font:700 14px/1 system-ui;min-width:42px;min-height:42px;padding:0 9px;transform:none;letter-spacing:0;border-radius:9px;background:#1d6e62;box-shadow:none;color:#fff}#acts .rps button.pri{background:var(--back)!important;color:#2a1700!important;text-shadow:none!important;min-width:60px!important}#acts .rps button.onb{box-shadow:inset 0 0 0 2px var(--back)!important}
+#acts .rps button,.land #acts .rps button:not(.ch){font:700 14px/1 system-ui;min-width:42px;min-height:42px;padding:0 9px;transform:none;letter-spacing:0;border-radius:9px;background:#1d6e62;box-shadow:none;color:#fff}#acts .rps button.pri{background:var(--back)!important;color:#2a1700!important;text-shadow:none!important;min-width:60px!important}#acts .rps button.onb{background:#8a5410!important;box-shadow:inset 0 0 0 2px var(--back)!important}
 .land.rp #mine{padding-top:4px}.land.rp #acts .wt{position:absolute;right:calc(var(--sr) + 14px);bottom:calc(var(--hz) - 4px)}.land.rp #actw,.land.wt #actw{padding-left:calc(var(--sl) + 12px);padding-bottom:10px}.land #acts.rpb{align-items:flex-end;padding:0}.land .rps{background:#04110fb8;border-radius:12px;padding:4px 7px}.land.rp .p0{display:none}
 .sheet .rv{display:grid;grid-template-columns:1.2fr 1.4fr auto 1.4fr;align-items:center;gap:8px;text-align:left;padding:8px 12px;--w:24px}.sheet .rv span{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.rv small{color:#a3301f}
 #insets{position:fixed;visibility:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
@@ -452,7 +452,7 @@ function pay(base, seat, dealer, from, N = 4) {
   return d;
 }
 
-const defaultRule = { n: 4, len: 2, aka: true, kuitan: true, tobi: true, time: 0, uma: '10-30', open: false, hold: 60, dbl: true };
+const defaultRule = { n: 4, len: 2, aka: true, kuitan: true, tobi: true, time: 0, uma: '10-30', hold: 60, dbl: true };
 function rnd(n) { const a = new Uint32Array(1), lim = 2 ** 32 - 2 ** 32 % n; do crypto.getRandomValues(a); while (a[0] >= lim); return a[0] % n; }
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
@@ -917,7 +917,7 @@ let wantWatch = false;
 function addWatch(pc, dc, m) {
   room.watch = (room.watch || []).filter(w => w.uid !== m.uid || (w.pc.close(), false)); const w = { pc, dc, name: String(m.name || '').slice(0, 8) || '観戦', uid: String(m.uid || ''), see: 0, seen: Date.now(), on: true }; room.watch.push(w);
   dc.onmessage = e => { let x; try { x = JSON.parse(e.data); } catch { return; } w.seen = Date.now(); if (!room) return;
-    if (x.k === 'ping') send(w, { k: 'pong' }); else if (x.k === 'see' && x.i >= 0 && x.i < room.slots.length) { w.see = x.i | 0; w.auto = false; sync(); } else if (x.k === 'auto') { w.auto = !!x.on; sync(); }
+    if (x.k === 'ping') send(w, { k: 'pong' }); else if (x.k === 'see' && x.i >= 0 && x.i < room.slots.length) { w.see = x.i | 0; w.auto = false; sync(); } else if (x.k === 'auto') { w.auto = !!x.on; sync(); } else if (x.k === 'open') { w.open = !!x.on; sync(); }
     else if (x.k === 'sit') { const s = room.slots.find(s => s.kind === 'cpu'); if (!s) return; room.watch = room.watch.filter(y => y !== w); attach(s, pc, dc); s.uid = w.uid; s.name = w.name; sync(); } };
   dc.onclose = () => { if (room && room.watch) { const n = room.watch.length; room.watch = room.watch.filter(y => y !== w); if (n !== room.watch.length) sync(); } };
 }
@@ -929,7 +929,7 @@ const watchView = w => {
   // 待ちの残り枚数: 全員の手牌・河・鳴き・北・ドラ表示を引いた、本当に残っている数。人の手牌そのものは送らない
   const q = g.p[w.see], hand = q.drawn !== null ? q.hand.filter(i => i !== q.drawn) : q.hand;
   if (hand.length % 3 === 1) { const c = new Array(34).fill(0), add = i => c[T(i)]++; g.doraInd().forEach(add); g.p.forEach(p => { p.hand.forEach(add); p.nuki.forEach(add); p.melds.forEach(m => m.tiles.forEach(add)); p.pond.forEach(d => d.called || add(d.id)); }); v.wr = MJ.waits(MJ.counts(hand), q.melds).map(t => [t, 4 - c[t]]); }
-  if (room.rule.open) v.p.forEach((x, i) => { x.hand = g.p[i].hand; }); return v;
+  v.op = w.open ? 1 : 0; if (w.open) v.p.forEach((x, i) => { x.hand = g.p[i].hand; }); return v;
 };
 const send = (s, m) => { try { if (s.dc && s.dc.readyState === 'open') s.dc.send(JSON.stringify(m)); } catch { } };
 function attach(slot, pc, dc) {
@@ -966,7 +966,7 @@ function startGame() {
   room.g = new MJ.Game({ rule: room.rule, resume: room.resume, later: (ms, f) => setTimeout(() => { if (room && room.g) f(); }, ms), onChange: () => { if (!room || !room.g) return; if (room.g.phase === 'deal') LS.set('save', { ...room.g.save(), kid: room.kid, kt: room.kt, kn: room.kn, slots: pub(), solo: room.solo, net: !!(App && App.net) }); if (room.g.phase === 'over') LS.del('save'); sync(); } });
   room.resume = null; wake(); room.g.startHand();
 }
-const RULES = [['n', '人数', [[4, '四人'], [3, '三人']]], ['len', '長さ', [[1, '東風'], [2, '半荘']]], ['aka', '赤ドラ', [[true, 'あり'], [false, 'なし']]], ['kuitan', '喰いタン', [[true, 'あり'], [false, 'なし']]], ['tobi', '0点未満で終了', [[true, 'あり'], [false, 'なし']]], ['dbl', 'ダブル役満', [[true, 'あり'], [false, 'なし']]], ['uma', 'ウマ・オカ', d => [['10-30', d.n === 3 ? '20 オカあり' : '10-30 オカあり'], ['5-15', d.n === 3 ? '15 なし' : '5-15 なし']]], ['hold', '席を外した人', [[60, '1分待つ'], [300, '5分待つ'], [0, 'すぐCPU']]], ['open', '観戦者に見せる手牌', [[false, '選んだ1人'], [true, '全員']]], ['time', '持ち時間', [[0, '無制限'], ['3+5', '3+5'], ['5+20', '5+20'], ['60+0', '60']]]];
+const RULES = [['n', '人数', [[4, '四人'], [3, '三人']]], ['len', '長さ', [[1, '東風'], [2, '半荘']]], ['aka', '赤ドラ', [[true, 'あり'], [false, 'なし']]], ['kuitan', '喰いタン', [[true, 'あり'], [false, 'なし']]], ['tobi', '0点未満で終了', [[true, 'あり'], [false, 'なし']]], ['dbl', 'ダブル役満', [[true, 'あり'], [false, 'なし']]], ['uma', 'ウマ・オカ', d => [['10-30', d.n === 3 ? '20 オカあり' : '10-30 オカあり'], ['5-15', d.n === 3 ? '15 なし' : '5-15 なし']]], ['hold', '席を外した人', [[60, '1分待つ'], [300, '5分待つ'], [0, 'すぐCPU']]], ['time', '持ち時間', [[0, '無制限'], ['3+5', '3+5'], ['5+20', '5+20'], ['60+0', '60']]]];
 const opt = (o, r) => typeof o === 'function' ? o(r) : o;
 function drawLobby() {
   const host = !!room, d = host ? { slots: pub(), rule: room.rule, me: 0 } : me.lobby; if (!d) return; show('lobby');
@@ -1140,7 +1140,7 @@ async function joinScan() {
 }
 function asGuest(pc, dc) {
   me = { pc, dc, seen: Date.now(), lobby: null };
-  dc.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch { return; } if (!me || me.dc !== dc) return; me.seen = Date.now(); if (m.k === 'kf') { keepMsg(m, me.seat ?? -1); return; } if (m.k === 'view') me.seat = m.v.wt ? -1 : m.v.seat; if (m.k === 'lobby') { me.lobby = m; V = null; $('ov').classList.remove('on'); drawLobby(); } else if (m.k === 'view') { wake(); if (!$('game').classList.contains('on')) show('game'); if (m.v.wt && !me.fol) { me.fol = 1; if (LS.get('follow', false)) dc.send('{"k":"auto","on":1}'); } paint(m.v, m.s, false); } else if (m.k === 'say') shout(m.s | 0, m.i | 0); else if (m.k === 'bye') { me = null; V = null; if (App) App.stop(); home(); sheet(`<h2>${m.full ? '満席です' : '親機が部屋を閉じました'}</h2><button class="pri" data-x="close">閉じる</button>`); } };
+  dc.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch { return; } if (!me || me.dc !== dc) return; me.seen = Date.now(); if (m.k === 'kf') { keepMsg(m, me.seat ?? -1); return; } if (m.k === 'view') me.seat = m.v.wt ? -1 : m.v.seat; if (m.k === 'lobby') { me.lobby = m; V = null; $('ov').classList.remove('on'); drawLobby(); } else if (m.k === 'view') { wake(); if (!$('game').classList.contains('on')) show('game'); if (m.v.wt && !me.fol) { me.fol = 1; if (LS.get('follow', false)) dc.send('{"k":"auto","on":1}'); if (LS.get('wopen', false)) dc.send('{"k":"open","on":1}'); } paint(m.v, m.s, false); } else if (m.k === 'say') shout(m.s | 0, m.i | 0); else if (m.k === 'bye') { me = null; V = null; if (App) App.stop(); home(); sheet(`<h2>${m.full ? '満席です' : '親機が部屋を閉じました'}</h2><button class="pri" data-x="close">閉じる</button>`); } };
   dc.onclose = () => { if (me && me.dc === dc) lost(); };
   dc.send(JSON.stringify({ k: 'hi', name: $('name').value.trim() || '友達', uid, w: wantWatch ? 1 : 0 }));
 }
@@ -1301,7 +1301,7 @@ function drawActs() {
   }
   if (V.wt) {
     const w = (V.wr || []).length ? `<div class="wt">待ち${V.wr.map(([t, n]) => `<span>${face(t)}<em>${n}枚</em></span>`).join('')}</div>` : '';
-    $('acts').innerHTML = `${w}<div class="rps"><span class="muted">観戦中 ${esc(S[V.seat].name)}</span><button data-auto="${V.au ? 0 : 1}" class="${V.au ? 'onb' : ''}" aria-pressed="${!!V.au}">自動で追う${V.au ? ' オン' : ''}</button><button data-see="${(V.seat + 1) % V.p.length}">次の人を見る</button></div>`; return;
+    $('acts').innerHTML = `${w}<div class="rps"><span class="muted">観戦中 ${esc(S[V.seat].name)}</span><button data-auto="${V.au ? 0 : 1}" class="${V.au ? 'onb' : ''}" aria-pressed="${!!V.au}">自動で追う</button><button data-open="${V.op ? 0 : 1}" class="${V.op ? 'onb' : ''}" aria-pressed="${!!V.op}">全員の手牌</button><button data-see="${(V.seat + 1) % V.p.length}">次の人を見る</button></div>`; return;
   }
   const v = V, o = v.opts, A = [], q = v.p[v.seat]; let h = '';
   const b = (l, x, c = '') => A.push(`<button class="${c}" data-a='${JSON.stringify(x)}'>${l}</button>`);
@@ -1324,7 +1324,7 @@ function drawActs() {
   }
   $('acts').innerHTML = h + A.join('');
 }
-$('acts').onclick = e => { const p = e.target.closest('[data-rp]'), w = e.target.closest('[data-see]'), au = e.target.closest('[data-auto]'); if (au && me) { const on = au.dataset.auto === '1'; LS.set('follow', on); me.dc.send(JSON.stringify({ k: 'auto', on })); return; } if (p) { if (p.dataset.rp === 'rv') rpReview(); else rpKey(p.dataset.rp); return; } if (w && me) { LS.set('follow', false); me.dc.send(JSON.stringify({ k: 'see', i: +w.dataset.see })); return; } const b = e.target.closest('[data-a]'); if (!b) return; const x = JSON.parse(b.dataset.a); if ('m' in x) { mode = x.m; sel = null; draw(); } else act(x); };
+$('acts').onclick = e => { const p = e.target.closest('[data-rp]'), w = e.target.closest('[data-see]'), au = e.target.closest('[data-auto]'), op = e.target.closest('[data-open]'); if (op && me) { const on = op.dataset.open === '1'; LS.set('wopen', on); me.dc.send(JSON.stringify({ k: 'open', on })); return; } if (au && me) { const on = au.dataset.auto === '1'; LS.set('follow', on); me.dc.send(JSON.stringify({ k: 'auto', on })); return; } if (p) { if (p.dataset.rp === 'rv') rpReview(); else rpKey(p.dataset.rp); return; } if (w && me) { LS.set('follow', false); me.dc.send(JSON.stringify({ k: 'see', i: +w.dataset.see })); return; } const b = e.target.closest('[data-a]'); if (!b) return; const x = JSON.parse(b.dataset.a); if ('m' in x) { mode = x.m; sel = null; draw(); } else act(x); };
 $('hand').onclick = e => {
   const b = e.target.closest('[data-t]'); if (!b) return; const id = +b.dataset.t, ok = okTiles();
   if (ok && ok.includes(id) && (sel === id || !tap2)) { act({ a: mode === 'riichi' ? 'riichi' : 'discard', id }); return; }
