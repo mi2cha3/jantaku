@@ -178,7 +178,7 @@ details summary{min-height:44px;display:flex;align-items:center;color:var(--soft
 .land #sec{font-size:42px;min-width:58px;text-align:center;text-shadow:0 2px 4px #000}
 .land .wt,.land #acts .muted{background:#04110fc0;border-radius:9px;padding:5px 11px;color:var(--ink)}
 .land #mine{display:flex;justify-content:center;align-items:flex-end;padding:0 var(--sr) calc(var(--sbb) + 9px) var(--sl);gap:14px}
-.land #hand button{pointer-events:auto}.land #hand{display:flex;gap:2px;padding:0}.land #hand .dr{margin-left:calc(var(--w)*.28)}
+.land #hand button{pointer-events:auto}.land #hand{display:flex;gap:2px;padding:0}.slot{display:none}.land .slot{display:block;width:calc(var(--w)*1.28)}.land #hand.pad button:last-child{margin-right:calc(var(--w)*.28)}.land #hand .dr{margin-left:calc(var(--w)*.28)}
 .land #mym{display:flex;--t:var(--H)}.land #mym .meld{--w:calc(var(--H)*.74);margin-left:6px}
 .land #ov{align-items:center}.land .sheet{border-radius:16px;max-width:min(800px,calc(var(--W) - var(--sl) - var(--sr) - 24px));max-height:calc(var(--HH) - 16px);padding:14px 20px}
 .land .g2{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:26px}.land .g2 .res{margin-top:0;border:0}.land .rh{--w:26px}
@@ -875,13 +875,20 @@ let wantWatch = false;
 function addWatch(pc, dc, m) {
   room.watch = (room.watch || []).filter(w => w.uid !== m.uid || (w.pc.close(), false)); const w = { pc, dc, name: String(m.name || '').slice(0, 8) || '観戦', uid: String(m.uid || ''), see: 0, seen: Date.now(), on: true }; room.watch.push(w);
   dc.onmessage = e => { let x; try { x = JSON.parse(e.data); } catch { return; } w.seen = Date.now(); if (!room) return;
-    if (x.k === 'ping') send(w, { k: 'pong' }); else if (x.k === 'see' && x.i >= 0 && x.i < room.slots.length) { w.see = x.i | 0; sync(); }
+    if (x.k === 'ping') send(w, { k: 'pong' }); else if (x.k === 'see' && x.i >= 0 && x.i < room.slots.length) { w.see = x.i | 0; w.auto = false; sync(); } else if (x.k === 'auto') { w.auto = !!x.on; sync(); }
     else if (x.k === 'sit') { const s = room.slots.find(s => s.kind === 'cpu'); if (!s) return; room.watch = room.watch.filter(y => y !== w); attach(s, pc, dc); s.uid = w.uid; s.name = w.name; sync(); } };
   dc.onclose = () => { if (room && room.watch) { const n = room.watch.length; room.watch = room.watch.filter(y => y !== w); if (n !== room.watch.length) sync(); } };
 }
 /* 途中で入った人・戻った人に、この対局の終わった局の牌譜を送り直す */
 function catchUp(s) { const k = room && room.g && LS.get('k.' + room.kid, null); if (k) k.hands.forEach((h, i) => h && send(s, { k: 'kf', id: k.id, t: k.t, names: k.names, rule: k.rule, i, h })); }
-const watchView = w => { const g = room.g, v = g.view(w.see); v.opts = null; v.tl = 0; v.wt = 1; if (room.rule.open) v.p.forEach((x, i) => { x.hand = g.p[i].hand; }); return v; };
+/* 観戦者の画面。自動追従なら、いつも番の人を手前にする(鳴きで飛んだら鳴いた人) */
+const watchView = w => {
+  const g = room.g; if (w.auto) w.see = g.turn; const v = g.view(w.see); v.opts = null; v.tl = 0; v.wt = 1; v.au = w.auto ? 1 : 0;
+  // 待ちの残り枚数: 全員の手牌・河・鳴き・北・ドラ表示を引いた、本当に残っている数。人の手牌そのものは送らない
+  const q = g.p[w.see], hand = q.drawn !== null ? q.hand.filter(i => i !== q.drawn) : q.hand;
+  if (hand.length % 3 === 1) { const c = new Array(34).fill(0), add = i => c[T(i)]++; g.doraInd().forEach(add); g.p.forEach(p => { p.hand.forEach(add); p.nuki.forEach(add); p.melds.forEach(m => m.tiles.forEach(add)); p.pond.forEach(d => d.called || add(d.id)); }); v.wr = MJ.waits(MJ.counts(hand), q.melds).map(t => [t, 4 - c[t]]); }
+  if (room.rule.open) v.p.forEach((x, i) => { x.hand = g.p[i].hand; }); return v;
+};
 const send = (s, m) => { try { if (s.dc && s.dc.readyState === 'open') s.dc.send(JSON.stringify(m)); } catch { } };
 function attach(slot, pc, dc) {
   if (slot.pc && slot.pc !== pc) try { slot.pc.close(); } catch { }
@@ -1091,7 +1098,7 @@ async function joinScan() {
 }
 function asGuest(pc, dc) {
   me = { pc, dc, seen: Date.now(), lobby: null };
-  dc.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch { return; } if (!me || me.dc !== dc) return; me.seen = Date.now(); if (m.k === 'kf') { keepMsg(m, me.seat ?? -1); return; } if (m.k === 'view') me.seat = m.v.wt ? -1 : m.v.seat; if (m.k === 'lobby') { me.lobby = m; V = null; $('ov').classList.remove('on'); drawLobby(); } else if (m.k === 'view') { wake(); if (!$('game').classList.contains('on')) show('game'); paint(m.v, m.s, false); } else if (m.k === 'say') shout(m.s | 0, m.i | 0); else if (m.k === 'bye') { me = null; V = null; if (App) App.stop(); home(); sheet(`<h2>${m.full ? '満席です' : '親機が部屋を閉じました'}</h2><button class="pri" data-x="close">閉じる</button>`); } };
+  dc.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch { return; } if (!me || me.dc !== dc) return; me.seen = Date.now(); if (m.k === 'kf') { keepMsg(m, me.seat ?? -1); return; } if (m.k === 'view') me.seat = m.v.wt ? -1 : m.v.seat; if (m.k === 'lobby') { me.lobby = m; V = null; $('ov').classList.remove('on'); drawLobby(); } else if (m.k === 'view') { wake(); if (!$('game').classList.contains('on')) show('game'); if (m.v.wt && !me.fol) { me.fol = 1; if (LS.get('follow', false)) dc.send('{"k":"auto","on":1}'); } paint(m.v, m.s, false); } else if (m.k === 'say') shout(m.s | 0, m.i | 0); else if (m.k === 'bye') { me = null; V = null; if (App) App.stop(); home(); sheet(`<h2>${m.full ? '満席です' : '親機が部屋を閉じました'}</h2><button class="pri" data-x="close">閉じる</button>`); } };
   dc.onclose = () => { if (me && me.dc === dc) lost(); };
   dc.send(JSON.stringify({ k: 'hi', name: $('name').value.trim() || '友達', uid, w: wantWatch ? 1 : 0 }));
 }
@@ -1208,7 +1215,7 @@ function relay(seat, i) { if (!room || !room.g || !STP[i]) return; room.slots.fo
 const place = s => { const n = V.p.length, r = (s - V.seat + n) % n; return n === 3 && r === 2 ? 3 : r; };
 const POS = [[50, 72], [76, 50], [50, 28], [24, 50]];
 const LPOS = [[50, 60], [69, 42], [50, 20], [31, 42]];
-function say(seat, w, soft) { const r = place(seat), d = document.createElement('div'), land = document.body.classList.contains('land'), P = (land ? LPOS : POS)[r]; d.className = soft ? 'say s' : 'say'; d.textContent = w; d.style.left = P[0] + '%'; d.style.top = P[1] + '%'; setTimeout(() => $(land ? 'fx' : 'tbl').append(d), 0); setTimeout(() => d.remove(), soft ? 2250 : 1150); }
+function say(seat, w, soft) { const r = place(seat), d = document.createElement('div'), land = document.body.classList.contains('land'), P = (land ? LPOS : POS)[r]; d.className = soft ? 'say s' : 'say'; d.textContent = w; d.dataset.s = seat; d.style.left = P[0] + '%'; d.style.top = P[1] + '%'; setTimeout(() => $(land ? 'fx' : 'tbl').append(d), 0); setTimeout(() => d.remove(), soft ? 2250 : 1150); }
 function meldHtml(m, seat) {
   if (m.k === 'ankan') return `<span class="meld">${back}${tile(m.tiles[1])}${tile(m.tiles.find(i => AKA.has(i)) ?? m.tiles[2])}${back}</span>`;
   const n = V.p.length, r0 = (m.from - seat + n) % n, rel = n === 3 && r0 === 2 ? 3 : r0, rest = m.tiles.filter(i => i !== m.called && i !== m.added), c = m.k === 'kakan' ? `<span class="add"><span class="sw">${tile(m.called)}</span><span class="sw" style="position:absolute;left:0;bottom:calc(var(--w)*1)">${tile(m.added)}</span></span>` : `<span class="sw">${tile(m.called)}</span>`;
@@ -1228,6 +1235,7 @@ function draw() {
     N += `<div class="pl p${r} ${now ? 'now' : ''}"><i style="background:${['#a8432f', '#2f6f9f', '#7a5a9e', '#2f7d55'][s]}">${esc([...S[s].name][0] || '友')}</i><span>${esc(S[s].name)}</span>${S[s].kind === 'guest' && !S[s].on ? `<span>${S[s].w ? '待っています' : '代打ち中'}</span>` : ''}${p.nuki ? `<em class="nk">北×${p.nuki}</em>` : ''}</div>`;
     p._sc = `<div class="sd ${r === 2 ? 'up' : ''}" style="transform:rotate(${-90 * r}deg)">${p.riichi ? '<div class="bou"></div>' : ''}<div class="sc ${wind ? '' : 'dl'} ${now ? 'now' : ''}"><b>${WIND[wind]}</b>${v.score[s]}</div></div>`;
   }
+  document.querySelectorAll('.say').forEach(d => { const q = (document.body.classList.contains('land') ? LPOS : POS)[place(+d.dataset.s)]; d.style.left = q[0] + '%'; d.style.top = q[1] + '%'; });
   $('names').innerHTML = N; $('mym').innerHTML = v.p[st].melds.map(m => meldHtml(m, st)).reverse().join('');
   h += `<div class="mid"><h3>${WIND[v.wind]}${v.kyoku + 1}局</h3><p>余 ${v.left}${document.body.classList.contains('land') ? '' : `<br>${v.honba}本場 供託${v.sticks}`}</p></div>` + v.p.map(p => p._sc).join('') + '<i id="tm"></i>';
   const says = [...$('tbl').querySelectorAll('.say')]; $('tbl').innerHTML = h; $('tbl').append(...says); evShown = v.last.n;
@@ -1238,7 +1246,7 @@ const okTiles = () => { const o = V.opts; return o && o.type === 'act' ? mode ==
 function drawHand() {
   const an = R && R.an, top = an && an.a[0], bad = i => { if (!an) return ''; const x = an.a.find(x => x.t === T(i)), c = i === an.cut ? ' cut' : ''; return x ? `<u class="ub${x.s === top.s && x.n === top.n ? ' best' : ''}${c}">${x.s > top.s ? '−' : x.n}</u>` : ''; };
   const v = V, ok = okTiles(), ids = v.hand.filter(i => i !== v.drawn); if (v.drawn !== null) ids.push(v.drawn);
-  $('hand').innerHTML = ids.map(i => `<button data-t="${i}" aria-label="${NM(T(i))}" class="${i === sel ? 'sel' : ''} ${i === v.drawn ? 'dr' : ''}">${tile(i, ok && !ok.includes(i) ? 'dim' : '')}${bad(i)}</button>`).join('');
+  $('hand').innerHTML = ids.map(i => `<button data-t="${i}" aria-label="${NM(T(i))}" class="${i === sel ? 'sel' : ''} ${i === v.drawn ? 'dr' : ''}">${tile(i, ok && !ok.includes(i) ? 'dim' : '')}${bad(i)}</button>`).join('') + (v.hand.length % 3 === 1 ? '<span class="slot"></span>' : ''); $('hand').classList.toggle('pad', v.hand.length % 3 === 2 && v.drawn === null);
 }
 function waitsHtml(c, melds, lead) { const w = MJ.waits(c, melds); if (!w.length) return ''; const vis = MJ.visible(V); return `<div class="wt">${lead}${w.map(t => `<span>${face(t)}<em>${Math.max(0, 4 - vis[t])}枚</em></span>`).join('')}</div>`; }
 function drawActs() {
@@ -1249,7 +1257,10 @@ function drawActs() {
     else { const q = V.p[V.seat]; h = V.hand.length % 3 === 1 ? waitsHtml(MJ.counts(V.hand), q.melds, '待ち') : ''; }
     $('acts').innerHTML = `${h}<div class="rps"><span class="muted">${hName(R.k.hands[R.hi])} ${R.i}/${R.steps.length - 1}</span>${b('⏮', 'ph', '', '前の局')}${b('◀', 'p', '', '1手戻る')}${b(rpT ? '❚❚' : '▶▶', 'pl', '', rpT ? '止める' : '自動で進める')}${b('▶', 'n', 'pri', '1手進む')}${b('⏭', 'nh', '', '次の局')}${b('視点', 'st')}${b('手牌', 'op', R.open ? 'onb' : '', '全員の手牌を開く')}${b('分析', 'an', R.rev ? 'onb' : '')}${b('振り返り', 'rv')}</div>`; return;
   }
-  if (V.wt) { $('acts').innerHTML = `${V.hand.length % 3 === 1 ? waitsHtml(MJ.counts(V.hand), V.p[V.seat].melds, '待ち') : ''}<div class="rps"><span class="muted">観戦中 ${esc(S[V.seat].name)}</span><button data-see="${(V.seat + 1) % V.p.length}">次の人を見る</button></div>`; return; }
+  if (V.wt) {
+    const w = (V.wr || []).length ? `<div class="wt">待ち${V.wr.map(([t, n]) => `<span>${face(t)}<em>${n}枚</em></span>`).join('')}</div>` : '';
+    $('acts').innerHTML = `${w}<div class="rps"><span class="muted">観戦中 ${esc(S[V.seat].name)}</span><button data-auto="${V.au ? 0 : 1}" class="${V.au ? 'onb' : ''}" aria-pressed="${!!V.au}">自動で追う${V.au ? ' オン' : ''}</button><button data-see="${(V.seat + 1) % V.p.length}">次の人を見る</button></div>`; return;
+  }
   const v = V, o = v.opts, A = [], q = v.p[v.seat]; let h = '';
   const b = (l, x, c = '') => A.push(`<button class="${c}" data-a='${JSON.stringify(x)}'>${l}</button>`);
   if (o && o.type === 'act') {
@@ -1271,7 +1282,7 @@ function drawActs() {
   }
   $('acts').innerHTML = h + A.join('');
 }
-$('acts').onclick = e => { const p = e.target.closest('[data-rp]'), w = e.target.closest('[data-see]'); if (p) { if (p.dataset.rp === 'rv') rpReview(); else rpKey(p.dataset.rp); return; } if (w && me) { me.dc.send(JSON.stringify({ k: 'see', i: +w.dataset.see })); return; } const b = e.target.closest('[data-a]'); if (!b) return; const x = JSON.parse(b.dataset.a); if ('m' in x) { mode = x.m; sel = null; draw(); } else act(x); };
+$('acts').onclick = e => { const p = e.target.closest('[data-rp]'), w = e.target.closest('[data-see]'), au = e.target.closest('[data-auto]'); if (au && me) { const on = au.dataset.auto === '1'; LS.set('follow', on); me.dc.send(JSON.stringify({ k: 'auto', on })); return; } if (p) { if (p.dataset.rp === 'rv') rpReview(); else rpKey(p.dataset.rp); return; } if (w && me) { LS.set('follow', false); me.dc.send(JSON.stringify({ k: 'see', i: +w.dataset.see })); return; } const b = e.target.closest('[data-a]'); if (!b) return; const x = JSON.parse(b.dataset.a); if ('m' in x) { mode = x.m; sel = null; draw(); } else act(x); };
 $('hand').onclick = e => {
   const b = e.target.closest('[data-t]'); if (!b) return; const id = +b.dataset.t, ok = okTiles();
   if (ok && ok.includes(id) && (sel === id || !tap2)) { act({ a: mode === 'riichi' ? 'riichi' : 'discard', id }); return; }
