@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>どこでも雀卓</title>
 <meta name="claude:search" content="スマホで遊ぶ立直麻雀。四人打ちと、北抜きのある三人打ちを選べる。横画面で見下ろす奥行きのある卓に象牙色の牌が並び、CPU相手の一人打ちができる。友達のスマホ同士をQRコードで直接つなぐ対戦機能を持ち、符計算、ドラ、フリテン、供託まで本格ルールで進む。Riichi mahjong, Japanese mahjong table game.">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#0b3b36">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="雀卓">
@@ -13,7 +13,7 @@
 :root{color-scheme:dark;--felt:#12594f;--deep:#0b3b36;--ink:#f6f1e3;--soft:#a9c9bf;--lit:#1f7f70;--edge:#0a3a34;--back:#f2a531;--red:#d63a2b;--ivory:#fbf6e6;--w:40px;--min:"Shippori Mincho B1","Hiragino Mincho ProN","Noto Serif CJK JP","Noto Serif JP","Yu Mincho",serif}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 html,body{height:100%}
-body{margin:0;background:var(--deep);color:var(--ink);font:16px/1.55 "Hiragino Sans","Noto Sans JP","Noto Sans CJK JP",system-ui,sans-serif;overflow:hidden;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+body{margin:0;background:var(--deep);color:var(--ink);font:16px/1.55 "Hiragino Sans","Noto Sans JP","Noto Sans CJK JP",system-ui,sans-serif;overflow:hidden;touch-action:pan-x pan-y;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 button,input,textarea,select{font:inherit;color:inherit}
 button{cursor:pointer;border:0;min-height:44px;border-radius:10px;padding:0 18px;background:#1d6e62;color:var(--ink);font-weight:700}
 button:active{transform:translateY(1px)}button:disabled{opacity:.45}
@@ -183,6 +183,8 @@ details summary{min-height:44px;display:flex;align-items:center;color:var(--soft
 .land #mym{display:flex;--t:var(--H)}.land #mym .meld{--w:calc(var(--H)*.74);margin-left:6px}
 .land #ov{align-items:center}.land .sheet{border-radius:16px;max-width:min(800px,calc(var(--W) - var(--sl) - var(--sr) - 24px));max-height:calc(var(--HH) - 16px);padding:14px 20px}
 .land .g2{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:26px}.land .g2 .res{margin-top:0;border:0}.land .rh{--w:26px}
+.hit{position:absolute;left:-2px;right:-60px;top:-4px;bottom:-16px}.land .hit{left:calc(var(--w)*-.26);right:-90px;top:0;bottom:-34px}.land .up .hit{top:-46px}.land .mm .hit{right:-13px}
+.mid{cursor:pointer}.mid.gap{box-shadow:0 0 0 2px var(--back)!important}.gu{color:#ff9c86}.gd{color:#8fd8ff}.sc.now .gu{color:#8f1500}.sc.now .gd{color:#06386b}
 .stp{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .say.s{font-size:20px;background:#fdf6e2;color:#22190c;animation-duration:2.2s}
 .land .say:not(.s){font-size:46px}
@@ -1221,15 +1223,23 @@ const act = x => { if (!V) return; sel = null; mode = null; const n = V.last.n; 
 let rotOn = LS.get('rot', true), cloth = LS.get('cloth', 0);
 const CLOTH = [['緑', '#12594f', '#1f7f70', '#0a3a34'], ['青', '#1b4a86', '#3a75bd', '#102d55'], ['臙脂', '#742433', '#a03c4c', '#45121d']];
 function dye() { const c = CLOTH[cloth] || CLOTH[0], r = $('tbl').style; r.setProperty('--felt', c[1]); r.setProperty('--lit', c[2]); r.setProperty('--edge', c[3]); }
+let natIn = null; window.__inset = (Top, Right, Bottom, Left, w, h) => { natIn = { Top, Right, Bottom, Left, w, h }; fit(); }; // アプリが知らせる切り欠きの幅
 function fit() {
-  const w = innerWidth, h0 = innerHeight, q = getComputedStyle($('insets')), n = k => parseFloat(q['padding' + k]) || 0, st = (k, v) => document.documentElement.style.setProperty(k, v + 'px');
+  const w = innerWidth, h0 = innerHeight, q = getComputedStyle($('insets')), n = k => Math.max(parseFloat(q['padding' + k]) || 0, natIn && natIn.w > natIn.h === w > h0 ? natIn[k] || 0 : 0), st = (k, v) => document.documentElement.style.setProperty(k, v + 'px');
   const rot = h0 > w && rotOn && matchMedia('(pointer:coarse)').matches, land = rot || w > h0, W = rot ? h0 : w, H = rot ? w : h0; document.body.classList.toggle('rot', rot); document.body.classList.toggle('land', land);
-  const [sl, sr, t, b] = rot ? [n('Top'), n('Bottom'), n('Right'), n('Left')] : [n('Left'), n('Right'), n('Top'), n('Bottom')]; let s, h;
+  const side = rot ? Math.max(n('Top'), n('Bottom')) : land ? Math.max(n('Left'), n('Right')) : 0, sl = side, sr = side, t = land && H < 500 ? 0 : n('Top'), b = rot ? (n('Bottom') ? 21 : 0) : n('Bottom'); let s, h; // 切り欠きがどちら側に来ても、縦持ちでも横持ちでも同じ並びになるよう左右をそろえる
   if (land) { const rp = document.body.classList.contains('rp'); h = Math.min((W - sl - sr - 46) / 14.35, H * .135) * (rp ? .78 : 1); const hz = h * 1.36 + 16 + b * .6 + (rp ? 62 : 0); st('--hz', hz); s = Math.min((H - hz) * 1.33, (W - sl - sr) * .66); st('--cy', t * .5 + (H - hz) * .5); }
   else { h = Math.min(56, (Math.min(W, 560) - 12) / 7 - 3, H * .083); s = Math.min(W, 760, H - 46 - 56 - h * 2.72 - 44); }
   st('--W', W); st('--HH', H); st('--sl', sl); st('--sr', sr); st('--st', t); st('--sbb', b * .6); st('--S', Math.floor(s)); st('--H', Math.floor(h));
 }
 addEventListener('resize', fit); fit(); dye();
+if (window.ResizeObserver) new ResizeObserver(fit).observe($('insets'), { box: 'border-box' }); // 向きを変えたとき、切り欠きの幅は画面の大きさより遅れて届く
+addEventListener('orientationchange', () => [100, 400, 900].forEach(ms => setTimeout(fit, ms)));
+for (const k of ['gesturestart', 'gesturechange', 'dblclick']) document.addEventListener(k, e => e.preventDefault(), { passive: false });
+document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+/* 中央を押すと5秒だけ点差。描き直しで取りこぼさないよう、押した瞬間に受ける */
+let gapT = 0; $('tbl').addEventListener('pointerdown', e => { if (!V || !e.target.closest('.mid')) return; clearTimeout(gapT); gapT = gapT ? 0 : setTimeout(() => { gapT = 0; if (V) draw(); }, 5000); draw(); });
+const pts = s => { if (!gapT || s === V.seat) return V.score[s]; const d = V.score[s] - V.score[V.seat]; return `<span class="${d > 0 ? 'gu' : d < 0 ? 'gd' : ''}">${d > 0 ? '+' : d < 0 ? '−' : '±'}${Math.abs(d)}</span>`; };
 function paint(v, s, host) {
   if (NAT && document.hidden && !v.wt && v.opts && v.last.n + v.opts.type !== told) { told = v.last.n + v.opts.type; const o = v.opts; NAT.postMessage({ t: 'turn', m: o.type === 'next' ? '局が終わりました' : o.type === 'claim' ? (o.ron ? 'ロンできます' : '鳴けます') : 'あなたの番です' }); }
   const old = V; V = v; S = s; isHost = host; useAka = v.rule.aka;
@@ -1275,20 +1285,22 @@ function draw() {
     h += `<div class="sd s${r} ${r ? '' : 'me'} ${r === 2 ? 'up' : ''}" style="transform:rotate(${-90 * r}deg)"><div class="pond">${rows.map(x => `<div>${x.join('')}</div>`).join('')}</div><div class="wall">${r ? p.hand ? p.hand.map(i => i === p.dr ? `<span class="g">${tile(i)}</span>` : tile(i)).join('') : back.repeat(p.n - (p.d ? 1 : 0)) + (p.d ? `<span class="g">${back}</span>` : '') : ''}${p.melds.map(m => meldHtml(m, s)).reverse().join('')}</div></div>`;
     h += `<div class="nm n${r}">${esc(S[s].name)}<small>${S[s].kind === 'guest' && !S[s].on ? (S[s].w ? '待っています' : '代打ち中') : S[s].kind === 'cpu' && !p.nuki ? 'CPU' : ''}</small>${p.nuki ? `<em class="nk">北×${p.nuki}</em>` : ''}</div>`;
     N += `<div class="pl p${r} ${now ? 'now' : ''}"><i style="background:${['#a8432f', '#2f6f9f', '#7a5a9e', '#2f7d55'][s]}">${esc([...S[s].name][0] || '友')}</i><span>${esc(S[s].name)}</span>${S[s].kind === 'guest' && !S[s].on ? `<span>${S[s].w ? '待っています' : '代打ち中'}</span>` : ''}${p.nuki ? `<em class="nk">北×${p.nuki}</em>` : ''}</div>`;
-    p._sc = `<div class="sd ${r === 2 ? 'up' : ''}" style="transform:rotate(${-90 * r}deg)">${p.riichi ? '<div class="bou"></div>' : ''}<div class="sc ${wind ? '' : 'dl'} ${now ? 'now' : ''}"><b>${WIND[wind]}</b>${v.score[s]}</div></div>`;
+    p._sc = `<div class="sd ${r === 2 ? 'up' : ''}" style="transform:rotate(${-90 * r}deg)">${p.riichi ? '<div class="bou"></div>' : ''}<div class="sc ${wind ? '' : 'dl'} ${now ? 'now' : ''}"><b>${WIND[wind]}</b>${pts(s)}</div></div>`;
   }
   document.querySelectorAll('.say').forEach(d => { const q = (document.body.classList.contains('land') ? LPOS : POS)[place(+d.dataset.s)]; d.style.left = q[0] + '%'; d.style.top = q[1] + '%'; });
   $('names').innerHTML = N; $('mym').innerHTML = v.p[st].melds.map(m => meldHtml(m, st)).reverse().join('');
-  h += `<div class="mid"><h3>${WIND[v.wind]}${v.kyoku + 1}局</h3><p>余 ${v.left}${document.body.classList.contains('land') ? '' : `<br>${v.honba}本場 供託${v.sticks}`}</p></div>` + v.p.map(p => p._sc).join('') + '<i id="tm"></i>';
+  h += `<div class="mid ${gapT ? 'gap' : ''}" role="button" aria-label="点差を見る"><h3>${WIND[v.wind]}${v.kyoku + 1}局</h3><p>${gapT ? '点差' : '余 ' + v.left}${document.body.classList.contains('land') ? '' : `<br>${v.honba}本場 供託${v.sticks}`}</p></div>` + v.p.map(p => p._sc).join('') + '<i id="tm"></i>';
   const says = [...$('tbl').querySelectorAll('.say')]; $('tbl').innerHTML = h; $('tbl').append(...says); evShown = v.last.n;
   const tm = $('tm'); if (v.tl) { tm.style.width = Math.min(100, v.tl / (v.base + v.bank) * 100) + '%'; requestAnimationFrame(() => requestAnimationFrame(() => { tm.style.transition = `width ${v.tl}ms linear`; tm.style.width = '0'; })); }
   drawHand(); drawActs(); drawEnd();
 }
 const okTiles = () => { const o = V.opts; return o && o.type === 'act' ? mode === 'riichi' ? o.riichi : o.discards : null; };
+let handH = '', drawn = null, drawnAt = 0; // 同じ手牌なら描き直さない(押している途中で牌が入れ替わらないように)
 function drawHand() {
   const an = R && R.an, top = an && an.a[0], bad = i => { if (!an) return ''; const x = an.a.find(x => x.t === T(i)), c = i === an.cut ? ' cut' : ''; return x ? `<u class="ub${x.s === top.s && x.n === top.n ? ' best' : ''}${c}">${x.s > top.s ? '−' : x.n}</u>` : ''; };
   const v = V, ok = okTiles(), ids = v.hand.filter(i => i !== v.drawn); if (v.drawn !== null) ids.push(v.drawn);
-  $('hand').innerHTML = ids.map(i => `<button data-t="${i}" aria-label="${NM(T(i))}" class="${i === sel ? 'sel' : ''} ${i === v.drawn ? 'dr' : ''}">${tile(i, ok && !ok.includes(i) ? 'dim' : '')}${bad(i)}</button>`).join('') + (v.hand.length % 3 === 1 ? '<span class="slot"></span>' : ''); $('hand').classList.toggle('pad', v.hand.length % 3 === 2 && v.drawn === null);
+  if (v.drawn !== drawn) { drawn = v.drawn; drawnAt = Date.now(); }
+  const H = ids.map(i => `<button data-t="${i}" aria-label="${NM(T(i))}" class="${i === sel ? 'sel' : ''} ${i === v.drawn ? 'dr' : ''}">${i === v.drawn ? '<i class="hit"></i>' : ''}${tile(i, ok && !ok.includes(i) ? 'dim' : '')}${bad(i)}</button>`).join('') + (v.hand.length % 3 === 1 ? '<span class="slot"></span>' : ''); if (H !== handH) $('hand').innerHTML = handH = H; $('hand').classList.toggle('mm', !!v.p[v.seat].melds.length); $('hand').classList.toggle('pad', v.hand.length % 3 === 2 && v.drawn === null);
 }
 function waitsHtml(c, melds, lead) { const w = MJ.waits(c, melds); if (!w.length) return ''; const vis = MJ.visible(V); return `<div class="wt">${lead}${w.map(t => `<span>${face(t)}<em>${Math.max(0, 4 - vis[t])}枚</em></span>`).join('')}</div>`; }
 function drawActs() {
@@ -1322,11 +1334,11 @@ function drawActs() {
     const c = MJ.counts(v.hand), w = MJ.waits(c, q.melds), f = v.fur || q.pond.some(d => w.includes(T(d.id)));
     h = waitsHtml(c, q.melds, f ? '<b style="color:#ff8a72">フリテン</b>' : '待ち') || (v.phase === 'act' && v.turn !== v.seat ? `<span class="muted">${esc(S[v.turn].name)}の番</span>` : '');
   }
-  $('acts').innerHTML = h + A.join('');
+  $('acts').innerHTML = h + A.join(''); $('hand').classList.toggle('up', !A.length);
 }
 $('acts').onclick = e => { const p = e.target.closest('[data-rp]'), w = e.target.closest('[data-see]'), au = e.target.closest('[data-auto]'), op = e.target.closest('[data-open]'); if (op && me) { const on = op.dataset.open === '1'; LS.set('wopen', on); me.dc.send(JSON.stringify({ k: 'open', on })); return; } if (au && me) { const on = au.dataset.auto === '1'; LS.set('follow', on); me.dc.send(JSON.stringify({ k: 'auto', on })); return; } if (p) { if (p.dataset.rp === 'rv') rpReview(); else rpKey(p.dataset.rp); return; } if (w && me) { LS.set('follow', false); me.dc.send(JSON.stringify({ k: 'see', i: +w.dataset.see })); return; } const b = e.target.closest('[data-a]'); if (!b) return; const x = JSON.parse(b.dataset.a); if ('m' in x) { mode = x.m; sel = null; draw(); } else act(x); };
 $('hand').onclick = e => {
-  const b = e.target.closest('[data-t]'); if (!b) return; const id = +b.dataset.t, ok = okTiles();
+  const b = e.target.closest('[data-t]'); if (!b || e.target.classList.contains('hit') && Date.now() - drawnAt < 400) return; const id = +b.dataset.t, ok = okTiles();
   if (ok && ok.includes(id) && (sel === id || !tap2)) { act({ a: mode === 'riichi' ? 'riichi' : 'discard', id }); return; }
   sel = sel === id ? null : id; draw();
 };
