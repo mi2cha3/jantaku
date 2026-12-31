@@ -17,8 +17,8 @@ targets:
       properties:
         CFBundleDisplayName: 雀卓
         CFBundleDevelopmentRegion: ja
-        CFBundleShortVersionString: "1.4"
-        CFBundleVersion: "5"
+        CFBundleShortVersionString: "1.5"
+        CFBundleVersion: "6"
         LSRequiresIPhoneOS: true
         UILaunchScreen: {}
         UIRequiresFullScreen: true
