@@ -24,7 +24,7 @@ struct GameView: UIViewRepresentable {
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
 
-        let view = WKWebView(frame: .zero, configuration: config)
+        let view = GameWebView(frame: .zero, configuration: config)
         view.isOpaque = false
         view.backgroundColor = .clear
         view.scrollView.contentInsetAdjustmentBehavior = .never
@@ -43,4 +43,28 @@ struct GameView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: WKWebView, context: Context) {}
+}
+
+/// 切り欠き(ダイナミックアイランド)の幅を、変わるたびにページへ知らせる
+final class GameWebView: WKWebView {
+    private var sent = ""
+
+    override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        tellInsets()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        tellInsets()
+    }
+
+    func tellInsets(force: Bool = false) {
+        guard let i = window?.safeAreaInsets, bounds.width > 0 else { return }
+        let args = [i.top, i.right, i.bottom, i.left, bounds.width, bounds.height]
+            .map { String(Double($0)) }.joined(separator: ",")
+        if args == sent && !force { return }
+        sent = args
+        evaluateJavaScript("window.__inset && window.__inset(\(args))", completionHandler: nil)
+    }
 }

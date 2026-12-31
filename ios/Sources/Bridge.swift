@@ -281,6 +281,10 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         web?.evaluateJavaScript("window.__mj && window.__mj(\(json))", completionHandler: nil)
     }
 
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        (webView as? GameWebView)?.tellInsets(force: true)
+    }
+
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         stop()
         webView.reload()
